@@ -1,0 +1,40 @@
+# Original game files: never committed, every player supplies their own copy.
+# Game directories inside the checkout are named orig, orig-<version>, ...
+# (orig/ is usually a junction or symlink to the installed game.)
+/orig*/
+/orig*
+*.exe
+*.EXE
+*.dll
+*.DLL
+*.asi
+*.lib
+*.gfx
+*.snd
+*.bik
+*.map
+*.edm
+*.mp3
+
+# Everything generated from the game binaries (derived from copyrighted code)
+/gen/
+/gen-*/
+/build/
+/build-*/
+/third_party/SDL3-build-*/
+/third_party/SDL3-ios-src/
+
+/dist/
+
+# Local tooling
+/.venv/
+/.vscode/
+__pycache__/
+*.o
+*.d
+
+# macOS Finder
+.DS_Store
+
+# the app of tools/mac-app.sh, with the game in it
+*.app/

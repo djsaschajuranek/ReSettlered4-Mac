@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>ReSettlered IV</string>
+	<key>CFBundleDisplayName</key>
+	<string>ReSettlered IV</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.djsaschajuranek.resettlered4-mac</string>
+	<key>CFBundleExecutable</key>
+	<string>ReSettlered4</string>
+	<key>CFBundleIconFile</key>
+	<string>ReSettlered4</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@SHORT_VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@SHORT_VERSION@</string>
+	<key>CFBundleGetInfoString</key>
+	<string>ReSettlered IV @VERSION@</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>11.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.strategy-games</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>For the voice chat in two-player games: the other player hears you while you hold the talk key.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+</dict>
+</plist>

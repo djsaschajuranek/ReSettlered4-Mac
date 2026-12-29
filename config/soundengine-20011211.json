@@ -1,0 +1,9 @@
+{
+  "sha256": "2eb00e4b0f0dd3ca27873ebd1be6aee2616037dab32e6c901ce12aec4e5ab389",
+  "notes": {
+    "module": "SoundEngine.dll 20011211 as shipped in the game's Exe folder"
+  },
+  "extra_entries": [],
+  "noreturn": [],
+  "hot": ["0x19001198", "0x19001248", "0x19001f60", "0x19001fa3", "0x19002393", "0x190023c0", "0x190023ff"]
+}
