@@ -1,6 +1,6 @@
 /* world.c: noise, and the little pictures of our own, drawn here as letters */
 #define ATLAS 1024
-#define ATLAS_HIGH 1600
+#define ATLAS_HIGH 2000
 typedef struct { int x, y, w, h; } Art;
 #define PET_ART 5                       /* a cat's or dog's pictures: four of its walk, one sitting */
 #define GHOSTS 6                        /* a ghost's hem in the wind, without a jump */
@@ -15,7 +15,9 @@ enum {
     ART_SEDGE = ART_IRIS + 18, ART_DUNE = ART_SEDGE + 18, ART_FERN = ART_DUNE + 18, ART_BUSH = ART_FERN + 9, ART_LILY = ART_BUSH + 18, ART_SHELL = ART_LILY + 3, ART_PEBBLE = ART_SHELL + 3,
     ART_DRIFT = ART_PEBBLE + 2, ART_SWAN = ART_DRIFT + 2, ART_DUCK = ART_SWAN + 2, ART_CYGNET = ART_DUCK + 4,
     ART_STONES = ART_CYGNET + 2, ART_LOG = ART_STONES + 9, ART_GHOST = ART_LOG + 3, ART_CRAB = ART_GHOST + GHOSTS, ART_PIPER = ART_CRAB + 3, ART_WEED = ART_PIPER + 3,
-    ART_TURTLE = ART_WEED + 3, ART_BOAT = ART_TURTLE + 2, ART_WRECK = ART_BOAT + 2, ART_CARGO = ART_WRECK + 4, ART_COUNT = ART_CARGO + 5
+    ART_TURTLE = ART_WEED + 3, ART_BOAT = ART_TURTLE + 2, ART_WRECK = ART_BOAT + 2, ART_CARGO = ART_WRECK + 4,
+    ART_WHALE = ART_CARGO + 5, ART_SPOUT = ART_WHALE + 5, ART_DOLPHIN = ART_SPOUT + 5, ART_FOX = ART_DOLPHIN + 5, ART_CUB = ART_FOX + 5, ART_OASIS = ART_CUB + 6,
+    ART_SAND = ART_OASIS + 1, ART_CROW = ART_SAND + 3, ART_SNOWMAN = ART_CROW + 2, ART_LANTERNS = ART_SNOWMAN + 2, ART_WISP = ART_LANTERNS + 2, ART_COUNT = ART_WISP + 4
 };
 static Art arts[ART_COUNT];
 
@@ -522,6 +524,7 @@ static void draw_banks(void)
 }
 
 #include "world_beach.h"
+#include "world_wonder.h"
 
 static void draw_shores(void)
 {
@@ -567,53 +570,85 @@ static void draw_shores(void)
     }
     draw_banks();
     draw_beach();
+    draw_wonders();
 }
 
 #define GHOST_W 34
 #define GHOST_H 46
 #define GHOST_LARGE 1.8f        /* taller than a settler */
-/* a sheet with nobody below it: a round head, two stumps of arms, and a hem that waves and fades away */
+/* a bent wraith to the right: a torn hood with a skull that only half shows, one bony hand, a shroud that drags behind */
+/* how far a spot is from the line a b */
+static float off_line(float x, float y, float ax, float ay, float bx, float by)
+{
+    float dx = bx - ax, dy = by - ay, k = SDL_clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy), 0, 1);
+    return hypotf(x - ax - k * dx, y - ay - k * dy);
+}
+
+/* It bends forward to the right and drags its shroud behind. All its light comes from the upper left, as everywhere on
+ * the map, in seven tones from violet to pale green; its face is only what shows in the dark of the hood. */
 static void draw_ghost(int id, int frame)
 {
+    static const uint8_t tones[7][3] = {{16, 16, 34}, {32, 38, 66}, {52, 68, 96}, {80, 108, 128}, {118, 154, 158}, {168, 204, 192}, {222, 244, 222}};
     int w = (int)(GHOST_W * GHOST_LARGE), h = (int)(GHOST_H * GHOST_LARGE);
     uint32_t *px = new_art(id, w, h);
-    float t = 6.2832f * (float)frame / GHOSTS;
+    float t = 6.2832f * (float)frame / GHOSTS, sway = sinf(t), claw = 0.6f * sinf(t + 1);
     for (int j = 0; j < h; j++)
         for (int i = 0; i < w; i++) {
-            float x = ((float)i + 0.5f) / GHOST_LARGE, y = ((float)j + 0.5f) / GHOST_LARGE, v = y / GHOST_H;
-            float u = x - GHOST_W / 2.0f - 2.6f * v * v * sinf(t - v * 4) + 2 * v * v;
-            /* a hood that ends in a bent tip, narrow shoulders, and a shroud that hangs down in rags */
-            float wide = v < 0.10f ? 26 * v : v < 0.30f ? 2.6f + 5.4f * sqrtf((v - 0.10f) / 0.20f) : v < 0.40f ? 8 + 22 * (v - 0.30f) : 10.2f - 3.5f * (v - 0.40f);
-            float tip = v < 0.14f ? 3.5f * (0.14f - v) / 0.14f : 0;
-            u -= tip;
-            float rag = hash1((uint32_t)(int)floorf((u + 40) / 2.2f), 881), hem = GHOST_H * (0.70f + 0.28f * rag) + 1.6f * sinf(t + rag * 9);
-            /* long arms stretched out, with claws */
-            float reach = fabsf(u) - 8, low = 17 + (u > 0 ? -1.5f : 1.5f) + 0.10f * reach * reach + 0.8f * sinf(t + (u > 0 ? 0 : 2));
-            bool arm = reach > -1 && reach < 4.5f && fabsf(y - low - 1) < 2.3f - 0.22f * reach;
-            bool sleeve = reach > -1 && reach < 3.5f && y > low && y < low + 9 - 2.2f * reach - 2 * fabsf(sinf(u * 1.6f));
-            bool claw = reach >= 4 && reach < 6.6f && fabsf(fmodf(y - low + 7.5f, 2.2f) - 1.1f) < 0.6f && fabsf(y - low - 1) < 3.2f;
-            if ((fabsf(u) > wide && !arm && !sleeve && !claw) || (y > hem && !arm && !claw))
-                continue;
-            float fold = 0.5f + 0.5f * sinf(u * 1.25f + 2.2f * v + 0.4f * sinf(t)), rim = SDL_clamp((wide - fabsf(u)) / 2.6f, 0, 1);
-            float lit = 0.60f + 0.26f * (1 - rim) - (v > 0.34f ? 0.26f * fold : 0) - 0.12f * SDL_clamp(u / 8, 0, 1);
-            float a = 0.90f * (1 - 0.80f * SDL_clamp((v - 0.45f) / 0.55f, 0, 1));
-            float c[3] = {0.66f * lit, 0.86f * lit, 0.94f * lit};
-            if (claw || (arm && reach > 2.5f))
-                c[0] = 0.62f, c[1] = 0.74f, c[2] = 0.70f, a = 0.85f;
-            /* inside the hood it is dark: a skull with hollow eyes that glow, its mouth torn open */
-            float face = hypotf((u - 0.8f) / 5.4f, (y - 11.5f) / 7.2f);
-            if (face < 1) {
-                float skull = hypotf((u - 0.8f) / 3.9f, (y - 11.2f) / 5.9f);
-                float eye = SDL_min(hypotf((u - 2.7f) / 1.55f, (y - 9.6f + 0.35f * (u - 2.7f)) / 1.75f), hypotf((u + 1.1f) / 1.55f, (y - 9.6f - 0.35f * (u + 1.1f)) / 1.75f));
-                float spark = SDL_min(hypotf(u - 2.6f, y - 9.8f), hypotf(u + 1.0f, y - 9.8f)), mouth = hypotf((u - 0.8f) / 1.7f, (y - 15.2f) / 2.5f);
-                bool nose = fabsf(u - 0.8f) < 0.55f && y > 11.2f && y < 12.4f;
-                c[0] = 0.03f, c[1] = 0.05f, c[2] = 0.09f, a = 0.94f;
-                if (skull < 1 && eye > 1 && mouth > 1 && !nose)
-                    c[0] = 0.60f - 0.22f * skull, c[1] = 0.70f - 0.24f * skull, c[2] = 0.66f - 0.20f * skull;
-                if (spark < 0.75f)
-                    c[0] = 0.55f, c[1] = 1, c[2] = 0.78f, a = 1;
+            float x = ((float)i + 0.5f) / GHOST_LARGE, y = ((float)j + 0.5f) / GHOST_LARGE, v = SDL_clamp((y - 12) / 33, 0, 1);
+            float lit = -1, a = 1;
+            /* the far arm, behind and in the shade */
+            float far = off_line(x, y, 21, 19, 27, 23 + claw);
+            if (far < 1.7f)
+                lit = 0.16f;
+            for (int k = 0; k < 3; k++)
+                if (off_line(x, y, 26.8f, 23 + claw, 29.2f - (float)k * 1.1f, 26.6f + (float)k * 0.5f + claw) < 0.42f)
+                    lit = 0.42f;
+            /* the shroud: folds hang from the shoulders and spread, its hem is torn into long strips */
+            float mid = 16.5f - 6.5f * v * v + 1.5f * v * sinf(t - 3 * v), wide = 5.6f + 3.4f * sqrtf(v) - 2.2f * v * v, u = (x - mid) / wide;
+            float strip = floorf((u + 1) * 3.6f), torn = 33 + 12.5f * hash1((uint32_t)(int)(strip + 9), 885) + sinf(t + strip * 2);
+            float in_strip = fabsf((u + 1) * 3.6f - strip - 0.5f) * 2, end = torn - 5 * in_strip * in_strip;
+            if (y > 13 + 2.5f * u * u && fabsf(u) < 1 && y < end) {
+                float fold = 9 * u + 1.6f * v + 0.5f * sinf(t - 4 * v), deep = 0.25f + 0.75f * v;
+                float nx = u * 0.85f - 0.55f * deep * cosf(fold);
+                lit = 0.44f - 0.40f * nx + 0.10f * deep * sinf(fold) - 0.16f * v - (y < 19 && u > -0.4f ? 0.20f * (19 - y) / 6 : 0);
+                a = 1 - 0.75f * SDL_clamp((y - 26) / 18, 0, 1);
             }
-            px[j * ATLAS + i] = rgba(c[0], c[1], c[2], (int)(a * 255));
+            /* the hood, its tip bent back */
+            float hx = (x - 19.5f) / 6.6f, hy = (y - 10) / 7.4f, ball = hx * hx + hy * hy;
+            float peak = off_line(x, y, 16.5f, 6, 11.5f, 4.5f + 0.5f * sway) - 0.45f * SDL_clamp(x - 11, 0, 6);
+            if (ball < 1 || peak < 0.5f)
+                lit = 0.52f - 0.36f * SDL_clamp(hx, -0.9f, 1) - 0.26f * hy + 0.07f * sinf(hx * 5 + hy * 4) - (ball < 1 ? 0 : 0.16f), a = 1;
+            /* its opening: black, and in it a skull that only half comes out of the dark */
+            float ox = (x - 21.6f) / 4.1f, oy = (y - 10.8f) / 5.7f, open = ox * ox + oy * oy;
+            if (open < 1) {
+                float bx = x - 22, by = y - 10.6f, bone = (bx * bx) / 9.6f + (by * by) / 17;
+                lit = 0;
+                if (bone < 1)
+                    lit = 0.62f - 0.13f * bx - 0.045f * by - 0.25f * bone;
+                bool socket = hypotf((bx + 1.35f) / 1.25f, (by + 0.7f) / 1.45f) < 1 || hypotf((bx - 1.35f) / 1.1f, (by + 0.7f) / 1.45f) < 1;
+                bool jaw = fabsf(bx) < 1.35f - 0.1f * by && by > 2.1f + 0.2f * sway && by < 4.4f;
+                if (socket || jaw || (fabsf(bx - 0.1f) < 0.35f && by > 0.8f && by < 1.7f))
+                    lit = 0;
+            }
+            /* the near arm reaches out: a wide sleeve that hangs down, a bony hand with bent fingers */
+            float k = SDL_clamp((x - 13) / 13, 0, 1), top = 18.5f + 0.5f * k + 1.2f * claw * k - 1.5f * sinf(3.1416f * k), low = top + 3.4f + 5.5f * k * k + 0.7f * sinf(x * 2.1f + t);
+            if (x > 13 && x < 26 && y > top && y < low)
+                lit = 0.74f - 0.55f * (y - top) / (low - top) + 0.08f * sinf(x * 1.3f - y * 0.5f), a = 0.96f;
+            float hand = 20.3f + 1.2f * claw;
+            if (off_line(x, y, 25.5f, hand, 28.2f, hand) < 1.05f)
+                lit = 0.80f - 0.22f * (y - hand), a = 1;
+            for (int n = 0; n < 3; n++) {
+                float kx = 30.8f - (float)n * 1.5f, ky = hand + 0.4f + (float)n * 0.9f;
+                if (off_line(x, y, 28, hand, kx, ky) < 0.45f || off_line(x, y, kx, ky, kx - 0.3f, ky + 3.2f) < 0.40f)
+                    lit = n ? 0.66f : 0.90f, a = 1;
+            }
+            if (lit < 0)
+                continue;
+            const uint8_t *c = tones[SDL_clamp((int)(lit * 7), 0, 6)];
+            px[j * ATLAS + i] = rgba((float)c[0] / 255, (float)c[1] / 255, (float)c[2] / 255, (int)(a * 240));
+            /* two small lights far back in the sockets */
+            if (hypotf(x - 20.8f, y - 10.1f) < 0.55f || hypotf(x - 23.4f, y - 10.1f) < 0.50f)
+                px[j * ATLAS + i] = rgba(0.70f, 1, 0.80f, 255);
         }
 }
 

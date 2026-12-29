@@ -1092,6 +1092,8 @@ static void shore_things(float share)
     }
 }
 
+static void wonders_below(void);        /* world_surprise.h */
+
 static void on_the_water(void)
 {
     float t = world.v[0][0], z = world.v[0][1], open = 1 - ramp(world.v[2][2], 0.15f, 0.45f);
@@ -1143,6 +1145,7 @@ static void on_the_water(void)
         water_birds(open * near);
     if (near > 0.02f)
         shore_things(near), draw_wrecks(near);
+    wonders_below();
     if (!water_mesh.n)
         return;
     draw_sized();

@@ -12,7 +12,7 @@ struct World {
     float4 on;          /* nature, water, village, day and night */
     float4 more;        /* rainbow, mirror, whether a ship is in view, how dark the shadows are */
     float4 sun;         /* where they fall: to the side and up the screen, for each pixel of height */
-    float4 dawn;        /* mist on the water, unused */
+    float4 dawn;        /* mist on the water, how the breakers glow, unused */
     float4 rest[2];
 };
 struct Own {
@@ -1008,7 +1008,16 @@ fragment Out world_ground(In in [[stage_in]], constant World &w [[buffer(0)]],
                 c = mix(c, beach, wet);
             }
             if (d > -14.0)
+            {
                 c = sea(g, c, p, d, bright, winter, lake);
+                /* tiny life lights up where the water is stirred: foam and crests, not the still sea */
+                if (w.dawn.y > 0.0 && lake < 0.5 && d > -8.0 && c.b > c.r) {
+                    float stirred = smoothstep(0.52, 0.80, lum(c) / max(bright, 0.1)) * smoothstep(95.0, 20.0, d);
+                    float spark = step(0.986, hash(floor(p * 0.5) + floor(g.time * 3.0))) * smoothstep(60.0, 4.0, d);
+                    float veil = 0.14 * smoothstep(30.0, 0.0, d);
+                    c = mix(c, float3(0.08, 1.0, 0.86), w.dawn.y * saturate(max(stirred, spark) + veil));
+                }
+            }
         }
         if (river > 0.0 && sd > -14.0)
             c = mix(c, stream(g, land, p, sd, bright, winter), steps(river, 8.0, g.grain));
@@ -1100,6 +1109,8 @@ fragment Out world_light(In in [[stage_in]], constant World &w [[buffer(0)]],
     float3 c = frame.read(uint2(frag)).rgb;
     float4 g = glow.read(uint2(frag)), m = mask.sample(soft, mid);
     float seen = smoothstep(0.12, 0.6, m.b), figure = g.a, winter = w.season.z;
+    /* the turquoise that world_ground gave the stirred water shines by itself */
+    float alive = w.dawn.y > 0.0 && m.r > 0.47 ? smoothstep(0.38, 0.85, c.g - c.r) * (1.0 - figure) * w.dawn.y * seen : 0.0;
     if (w.ambient.w > 0.0) {
         /* shade at the foot of things, stronger colours */
         float shade = 0.0;
@@ -1159,6 +1170,7 @@ fragment Out world_light(In in [[stage_in]], constant World &w [[buffer(0)]],
     light *= mix(float3(1.0), float3(0.82, 0.67, 0.48), lamp * smoothstep(0.15, 0.6, lum(c)));
     c *= mix(w.ambient.rgb, light, saturate(night * 1.5 + dusk));
     c = max(c, max(g.rgb, shine));
+    c = max(c, alive * float3(0.10, 0.74, 0.70));
     c *= 1.0 + (0.8 - 0.5 * winter) * w.wind.z;     /* snow is bright enough already */
     /* from far out the clouds themselves, each up and left of its shadow; thin enough to play below */
     float high = smoothstep(0.82, 0.62, zoom) * step(0.001, w.weather.w);

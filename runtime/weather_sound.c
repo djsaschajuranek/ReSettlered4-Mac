@@ -1,4 +1,4 @@
-/* Rain and wind that go on without a seam, footsteps and an owl, made here: the game's own rain and wind are
+/* Rain and wind that go on without a seam, footsteps, an owl, a whale, a crow and a feast, made here: the game's own rain and wind are
  * clips of a few seconds, and for the others it has none.
  * Mixed on SDL's audio thread, set each frame by patches/s4/world_sound.h. */
 #include <SDL3/SDL.h>
@@ -95,6 +95,78 @@ static void mix_owl(float *out, int frames, float dt)
     }
 }
 
+#define CALLS 4
+static struct { int what; float age, loud, left, right, soft, low, own; } calls[CALLS];
+static float feast_to, feast;
+
+void wonder_sound(int what, float loud, float side)
+{
+    static int next;
+    audio_lock();
+    int k = next++ % CALLS;
+    calls[k].what = what, calls[k].age = 0, calls[k].soft = calls[k].low = 0, calls[k].own = SDL_randf();
+    calls[k].left = 0.5f - 0.4f * side, calls[k].right = 0.5f + 0.4f * side, calls[k].loud = loud;
+    audio_unlock();
+}
+
+void feast_sound(float loud)
+{
+    audio_lock();
+    feast_to = loud;
+    audio_unlock();
+}
+
+static void mix_calls(float *out, int frames, float dt)
+{
+    for (int k = 0; k < CALLS; k++)
+        for (int f = 0; f < frames && calls[k].loud > 0; f++) {
+            float a = calls[k].age += dt, n = noise(), s, ends;
+            if (calls[k].what == 0) {
+                /* air under pressure, then a long hollow breath in */
+                float blow = SDL_min(a * 22, 1) * expf(-a * 2.6f), in = SDL_clamp((a - 0.9f) * 3, 0, 1) * SDL_clamp((1.9f - a) * 2.5f, 0, 1) * 0.35f;
+                calls[k].soft += (n - calls[k].soft) * (0.10f + 0.22f * blow), calls[k].low += (calls[k].soft - calls[k].low) * 0.015f;
+                s = (calls[k].soft - calls[k].low) * (blow + in) * 0.55f + sinf(6.2832f * (92 - 18 * a) * a) * blow * 0.10f, ends = 2.2f;
+            } else if (calls[k].what == 1) {
+                calls[k].soft += (n - calls[k].soft) * (0.45f - 0.3f * SDL_min(a * 2, 1)), calls[k].low += (calls[k].soft - calls[k].low) * 0.03f;
+                s = (calls[k].soft - calls[k].low) * SDL_min(a * 120, 1) * expf(-a * 8) * 0.42f + sinf(6.2832f * (150 + 260 * a) * a) * expf(-a * 24) * 0.12f, ends = 0.8f;
+            } else {
+                /* three hoarse calls: many overtones, roughened */
+                float in = fmodf(a, 0.42f), pitch = (455 + 60 * calls[k].own) * (1 + 0.5f * in - 1.6f * in * in), turn = pitch * in, saw = 2 * (turn - floorf(turn)) - 1;
+                float shape = SDL_min(in * 40, 1) * SDL_clamp((0.27f - in) * 14, 0, 1);
+                calls[k].soft += (saw * (0.72f + 0.5f * n) - calls[k].soft) * 0.30f, calls[k].low += (calls[k].soft - calls[k].low) * 0.09f;
+                s = (calls[k].soft - calls[k].low) * shape * 0.17f, ends = 1.2f;
+            }
+            s *= calls[k].loud;
+            out[2 * f] += s * calls[k].left, out[2 * f + 1] += s * calls[k].right;
+            if (a > ends)
+                calls[k].loud = 0;
+        }
+}
+
+/* a pipe over a small drum, a round of eight bars in D; the children hop twice a second to it */
+static void mix_feast(float *out, int frames, float dt, bool on)
+{
+    static const signed char tune[32] = {0, 3, 5, 7, 7, 5, 3, 5, 0, 3, 5, 7, 10, 7, 5, -9, 12, 10, 7, 10, 7, 5, 3, 5, 7, 5, 3, 0, 3, -2, 0, -9};
+    static float at, low;
+    if (!on && feast < 0.001f) {
+        at = 0;
+        return;
+    }
+    for (int f = 0; f < frames; f++) {
+        feast += ((on ? feast_to : 0) - feast) * dt * 1.5f;
+        at = fmodf(at + dt, 8);
+        int k = (int)(at * 4);
+        float in = at - (float)k / 4, beat = fmodf(at, 0.5f), s = 0;
+        if (tune[k] > -9) {
+            float turn = 6.2832f * 587.33f * powf(2, (float)tune[k] / 12) * in, swell = SDL_min(in * 45, 1) * SDL_clamp((0.245f - in) * 22, 0, 1);
+            s = swell * (sinf(turn) + 0.22f * sinf(2 * turn) + 0.06f * sinf(3 * turn)) * 0.030f;
+        }
+        low += (noise() - low) * 0.12f;
+        s += expf(-beat * 17) * SDL_min(beat * 300, 1) * (sinf(6.2832f * (105 - 60 * beat) * beat) * 0.075f + low * 0.05f);
+        out[2 * f] += s * feast, out[2 * f + 1] += s * feast;
+    }
+}
+
 void weather_mix(float *out, int frames)
 {
     static float rain, wind, volume, hiss[2], soft[2], deep[2], rush[2], band[2], low[2], gust, gust_to;
@@ -102,6 +174,8 @@ void weather_mix(float *out, int frames)
     const float dt = 1.0f / AUDIO_RATE;
     mix_steps(out, frames, dt);
     mix_owl(out, frames, dt);
+    mix_calls(out, frames, dt);
+    mix_feast(out, frames, dt, want.seen && SDL_GetTicks() < want.seen + 600);
     /* the menu shows no weather and says nothing: then it dies away */
     bool heard = want.seen && SDL_GetTicks() < want.seen + 600;
     float rain_to = heard ? want.rain : 0, wind_to = heard ? want.wind : 0, volume_to = heard ? want.volume : 0;

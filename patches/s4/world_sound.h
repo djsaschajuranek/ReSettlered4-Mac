@@ -1,6 +1,6 @@
 /* What the seasons and the weather sound like, softly under the game: part of world.c. The clips are the game's
  * own, which it hardly uses (rain and thunder never); rain, wind,
- * footsteps and the owl are made in runtime/weather_sound.c. */
+ * footsteps, the owl and a feast's tune are made in runtime/weather_sound.c. */
 enum { CLIP_BIRD = 1, CLIP_GULL = 25, CLIP_CRICKET = 27, CLIP_SEA = 35, CLIP_RIVER = 36, CLIP_FIRE = 48, CLIP_THUNDER = 51 };
 
 /* loud 0 to 100, side -1 left to 1 right; rand is the C library's, which the game uses for its clips too */
@@ -75,6 +75,7 @@ static void nature_sounds(float bolt)
     if (patch_on(P_WEATHER)) {
         /* a storm of snow is wind alone, muffled snowfall next to none */
         float wind = SDL_max(storm, SDL_max(0.30f * winter, 0.22f * autumn)) + 0.12f * rain;
+        wind = SDL_max(wind, 0.95f * sand_near);
         weather_sound(rain * (0.7f + 0.3f * storm), SDL_min(wind * (1 - 0.35f * snow * (1 - storm)), 1), volume);
         if (bolt > 0.6f && !thunder)
             thunder = SDL_GetTicks() + 500 + (uint64_t)(1800 * SDL_randf());
@@ -85,6 +86,7 @@ static void nature_sounds(float bolt)
     }
     if (!patch_on(P_NATURE))
         return;
+    feast_sound(patch_on(P_VILLAGE) ? feast_near : 0);
     float day = 1 - night, dry = 1 - SDL_min(1, rain * 1.5f);
     float sing = day * dry * (spring + 0.45f * summer + 0.2f * autumn);
     if (sing > 0.05f && due(&bird, 1.6f / sing))

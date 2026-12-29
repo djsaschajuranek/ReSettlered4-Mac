@@ -298,6 +298,8 @@ void audio_gain(float gain);     /* the whole game's sound, 1 as it is */
 void weather_sound(float rain, float wind, float volume);   /* each 0 to 1; dies away when no longer called */
 void step_sound(float loud, float side, bool snow);         /* one footstep */
 void owl_sound(float loud, float side);                     /* one call of an owl, some four seconds */
+void wonder_sound(int what, float loud, float side);       /* 0 a whale breathes, 1 a splash, 2 a crow */
+void feast_sound(float loud);                              /* pipe and drum of a feast, set each frame */
 void weather_mix(float *out, int frames);                   /* added to what is there */
 
 /* s4pics.c: the first pictures of a people's settlers (0 Romans, 1 Vikings, 2 Maya, 3 Dark Tribe, 4 Trojans) from the

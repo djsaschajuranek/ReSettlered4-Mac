@@ -375,6 +375,14 @@ switch it differently.
   they lie comes from the map, so both players see the same.
 - Ghosts in the desert (`ghosts` in `world_life.h`) stand for 9 seconds, glide
   on for 13 and stand again. They are only drawn and know nothing of the game.
+- Surprises (`world_surprise.h`, their pictures in `world_wonder.h`): one clock
+  for the view starts a whale, dolphins, a mirage, a fox with her cubs, a crow
+  on a snowy roof, a sandstorm or a whirl of leaves, 100 to 300 seconds after
+  the last one and only where place, hour and season suit it. Snowmen, feasts
+  in the evening, lights over a swamp and nights in which the breakers glow
+  belong to a place and a day of the map. All of it is picture and sound: it
+  reads the game, writes nothing, and uses SDL's random numbers, not the
+  game's. The clock is each player's own.
 - Where two pictures of a house have the same pixels they get the same snow
   (`keep_snow`), or it would jump when a worker steps out.
 - A landscape texture is filled once, the game's cache pages for figures all

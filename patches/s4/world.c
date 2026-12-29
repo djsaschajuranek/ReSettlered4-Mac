@@ -31,7 +31,8 @@ static GpuTex *noise_tex, *atlas, *glow, *mask[3], *lights, *copy, *ground;
 static int view_w, view_h;
 static GpuWorld world;
 static Mesh light_mesh;
-static float night, dusk, rain;
+static float night, dusk, rain, hour;     /* hour: 0 to 1, the day */
+static uint32_t today;
 
 /* ---- the object a sprite belongs to ---- */
 
@@ -591,6 +592,7 @@ static void set_time(void)
         d = 0.3f;
     if (!patch_on(P_SEASONS))
         s = 1.5f;
+    hour = d, today = (uint32_t)days;
     /* a quarter of the day is dark: evening from 0.66, night to 0.96 */
     night = ramp(d, 0.69f, 0.78f) * (1 - ramp(d, 0.94f, 1.0f));
     dusk = ramp(d, 0.62f, 0.70f) * (1 - ramp(d, 0.73f, 0.78f)) + ramp(d, 0.94f, 0.98f) + (1 - ramp(d, 0.0f, 0.06f));
@@ -637,6 +639,8 @@ static void set_time(void)
     world.v[3][0] = rain, world.v[3][1] = SDL_min(snowing, 1), world.v[3][2] = mist * 0.8f, world.v[3][3] = clouds * (1 - 0.5f * winter);
     /* every fair morning mist stands on the water and its banks, thicker on some days */
     world.v[9][0] = !patch_on(P_WEATHER) ? 0 : forced == 41 ? 1 : (ramp(d, 0.93f, 1) + 1 - ramp(d, 0.05f, 0.16f)) * (1 - wet) * (1 - 0.7f * winter) * (0.55f + 0.45f * hash1((uint32_t)days, 98));
+    /* in some summer nights the breakers glow */
+    world.v[9][1] = !patch_on(P_NATURE) || hash1(today, 187) > 0.34f ? 0 : summer * ramp(night, 0.5f, 0.9f) * (1 - wet);
     world.v[4][0] = 1 + 0.6f * wet + 0.8f * storm, world.v[4][1] = storm, world.v[4][2] = bolt;
     /* puddles outlast the rain by three minutes; sometimes a rainbow stands over them */
     float after = kind[0] >= 0.74f && kind[1] < 0.74f ? 1 : 0;
@@ -657,6 +661,7 @@ static void set_time(void)
 }
 
 #include "world_life.h"
+#include "world_surprise.h"
 #include "world_sound.h"
 
 /* ---- each sprite as it is drawn ---- */
@@ -905,7 +910,7 @@ MOD_REPLACE(FN_DRAW_OBJECTS)
         burning(tick);
         fighting();
         if (patch_on(P_NATURE))
-            ghosts();
+            ghosts(), wonders_among();
         qsort(things, (size_t)nthings, sizeof *things, by_row);
     }
     nature_sounds(world.v[4][2]);
@@ -926,6 +931,7 @@ MOD_REPLACE(FN_DRAW_OBJECTS)
         swallows();
         blown_leaves();
         high_birds();
+        wonders_above();
     }
     gpu_world_end();
     main_view = false;
