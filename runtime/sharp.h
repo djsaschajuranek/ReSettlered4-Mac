@@ -55,9 +55,12 @@ typedef struct {
 } SharpLight;
 #define ALPHA_BAR 252           /* of a window */
 #define PROTEST 9001       /* and among settlers: one without a bed, with the cloth */
+#define FRAMEWORK 8000                          /* the timber of a house being built: this and its type, among SPRITE_PILE */
 #define EFFECT 9000                             /* smoke of a house torn down, birds: no object's, among SPRITE_PILE */
 #define SIGN(t) ((t) >= 193 && (t) <= 208)     /* a geologist's, among SPRITE_DECO */
 #define SULFUR_SIGN(t) ((t) >= 206 && (t) <= 208)
+#define BUSH(t) ((t) >= 43 && (t) <= 49)        /* among SPRITE_DECO, too */
+#define CACTUS(t) ((t) == 50 || ((t) >= 120 && (t) <= 122))
 #define CONIFER(t) ((t) == 9 || (t) == 10)
 #define SHARP_LIGHTS 16
 #define SHARP_TILES 192
@@ -94,6 +97,9 @@ void sharp_upload(SharpSheet **s, const uint32_t *rgba, int tw, int th, int x, i
 void sharp_free(SharpSheet *s);
 /* The picture at x0..x1, y0..y1 of the sheet; the first call orders it, NULL until it is there. sails: NULL, or
  * the ellipse a windmill's sails sweep, its middle in pixels of the picture and xx, xy, yy of its shape. */
+/* A windmill as the game keeps it, without its sails, 16-bit ARGB: x, y where they turn, shape tells its people. True
+ * while that is not known: then with the picture, else NULL will do. */
+bool sharp_mill(const uint16_t *argb4, int w, int h, float x, float y, float shape);
 const SharpPic *sharp_pic(SharpSheet *s, int x0, int y0, int x1, int y1, int kind, int species, const float *sails);
 /* whether a picture of an earlier frame and its tiles are still there; it stays for this frame then */
 bool sharp_still(const SharpPic *pic, uint64_t key, const uint32_t *grid, uint64_t since);

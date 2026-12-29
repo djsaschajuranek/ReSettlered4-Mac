@@ -639,41 +639,42 @@ static bool desert(float x, float y)
     return (type == 64 || type == 65) && !stands_here(at);
 }
 
-/* Now and then on a dry night one or two ghosts run about in the desert, where the bones lie: there, a look
- * around, and back. */
+/* Now and then on a dry night one or two ghosts rise in the desert, where the bones lie. They stand and stare, glide on
+ * a little without a sound, stand again, and fade. */
 static void ghosts(void)
 {
     static struct { float x, y, dx, dy, born, next; int n; } h;
-    const float RUN = 4.5f, REST = 1.4f, ALL = 2 * RUN + REST;
+    const float RISE = 3, REST = 9, GLIDE = 13, ALL = RISE + REST + GLIDE + REST + RISE;
     float t = world.v[0][0], z = world.v[0][1], alpha = ramp(night, 0.5f, 0.85f) * (1 - ramp(rain, 0.1f, 0.4f));
-    if (t < h.next - 90 || t < h.born - 1)      /* the clock began again */
+    if (t < h.next - 120 || t < h.born - 1)      /* the clock began again */
         h.n = 0, h.next = t + 5;
-    if (h.n && t > h.born + ALL + 1)
+    if (h.n && t > h.born + ALL + 4)
         h.n = 0, h.next = t + 14 + 32 * SDL_randf();
     if (alpha < 0.05f || z < 0.55f)
         return;
     for (int k = 0; k < 6 && !h.n && t > h.next; k++) {
         float x = (world.v[1][2] * (0.1f + 0.8f * SDL_randf()) - world.v[1][0]) / z, y = (world.v[1][3] * (0.1f + 0.8f * SDL_randf()) - world.v[1][1]) / z;
-        float turn = 6.2832f * SDL_randf(), dx = 190 * cosf(turn), dy = 80 * sinf(turn);
-        bool free_ = fabsf(dx) > 70;
+        float turn = 6.2832f * SDL_randf(), dx = 130 * cosf(turn), dy = 55 * sinf(turn);
+        bool free_ = fabsf(dx) > 45;
         for (int i = 0; i <= 8 && free_; i++)
             free_ = desert(x + dx * (float)i / 8, y + dy * (float)i / 8);
         if (free_)
             h.x = x, h.y = y, h.dx = dx, h.dy = dy, h.born = t, h.n = SDL_randf() < 0.45f ? 2 : 1;
     }
     for (int k = 0; k < h.n; k++) {
-        float age = t - h.born - 0.8f * (float)k, on = SDL_min(ramp(age, 0, 0.9f), 1 - ramp(age, ALL - 1.7f, ALL - 0.8f)) * alpha;
-        bool back = age > RUN + REST;
-        float e = still(back ? (ALL - age) / RUN : age / RUN), runs = SDL_min(ramp(e, 0, 0.1f), 1 - ramp(e, 0.9f, 1));
-        float x = h.x + h.dx * e + 5 * sinf(age * 1.3f) * runs, y = h.y + h.dy * e + (float)k * 9, hop = 5 + 2.5f * sinf(age * (4 + 5 * runs) + (float)k);
-        bool left = (h.dx < 0) != back;
-        if (age > RUN && !back)
-            left ^= (int)((age - RUN) / (REST / 3)) & 1;
+        float age = t - h.born - 3.5f * (float)k, on = SDL_min(ramp(age, 0, RISE), 1 - ramp(age, ALL - RISE, ALL)) * alpha;
+        float e = still((age - RISE - REST) / GLIDE), up = 6 * (1 - ramp(age, 0, RISE));
+        float x = h.x + h.dx * e + (k ? 34 : 0), y = h.y + h.dy * e + (float)k * 11, hover = 7 + 2.2f * sinf(age * 1.1f + (float)k) - up;
+        /* where it stands its head turns now and then, slowly enough to be noticed too late */
+        bool left = h.dx < 0;
+        if (e <= 0 || e >= 1)
+            left ^= sinf(age * 0.55f + 2 * (float)k) > 0.35f;
         if (on < 0.03f || !desert(x, y))
             continue;
-        on *= 0.35f + 0.65f * seen_at(x, y);
-        add_thing(ART_GHOST + (int)(age * 9) % GHOSTS, to_x(x), to_y(y - hop), x, y, left, 0.80f * on);
-        light(to_x(x), to_y(y - hop - 16), 44, 0.55f, 0.80f, 1.0f, 0.42f * on);
+        /* it wavers like a candle, and for a moment it is almost gone */
+        on *= (0.86f + 0.14f * sinf(age * 2.3f)) * (1 - 0.75f * ramp(sinf(age * 0.83f + 1.7f * (float)k), 0.955f, 0.985f)) * (0.35f + 0.65f * seen_at(x, y));
+        add_thing(ART_GHOST + (int)(age * 4) % GHOSTS, to_x(x), to_y(y - hover), x, y, left, 0.88f * on);
+        light(to_x(x), to_y(y - hover - 22), 50, 0.42f, 0.90f, 0.72f, 0.40f * on);
     }
 }
 
@@ -883,6 +884,117 @@ static void water_birds(float open)
         }
 }
 
+/* A ship that ran aground: at most one in a stretch of coast, and not on every one. The places come from the map alone,
+ * so that they are the same in every game on it. */
+#define WRECK_LAND 72                   /* cells */
+static struct { uint16_t x, y; bool there; } wrecks[16][16];
+
+static void find_wrecks(uint32_t map, uint32_t n)
+{
+    static float best[16][16];
+    memset(wrecks, 0, sizeof wrecks);
+    for (uint32_t y = 8; y + 8 < n; y++)
+        for (uint32_t x = 8; x + 8 < n; x++) {
+            uint32_t at = y * n + x, j = SDL_min(y / WRECK_LAND, 15), i = SDL_min(x / WRECK_LAND, 15);
+            int far = (int)shore[at] - 128;
+            if (water[at] != WATER_SEA || far < 7 || far > 13 || hash1(j * 16 + i, 151) > 0.60f)
+                continue;
+            float own = 1 + hash1(at, 152);
+            if (wrecks[j][i].there && own <= best[j][i])
+                continue;
+            /* sand on one side, open sea on the other */
+            int sand = 0, sea = 0;
+            for (int k = 0; k < 8; k++) {
+                static const int way[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, -1}, {4, 2}, {-4, -2}};
+                uint32_t o = (uint32_t)((int)y + way[k][1] * 4 / (k > 5 ? 4 : 1)) * n + (uint32_t)((int)x + way[k][0] * 4 / (k > 5 ? 4 : 1));
+                sand += RB(map + o * 4 + 1) == 48, sea += (int)shore[o] - 128 > 14 && water[o] == WATER_SEA;
+            }
+            if (sand && sea > 1)
+                best[j][i] = own, wrecks[j][i].x = (uint16_t)x, wrecks[j][i].y = (uint16_t)y, wrecks[j][i].there = true;
+        }
+}
+
+static void draw_wrecks(float share)
+{
+    uint32_t map = RD(MAP_CELLS), n = RD(MAP_WIDTH);
+    float t = world.v[0][0], z = world.v[0][1], winter = world.v[2][2];
+    if (!shore_n || shore_n != n || !lit || lit_n != n)
+        return;
+    for (int j = 0; j < 16; j++)
+        for (int i = 0; i < 16; i++) {
+            int x = wrecks[j][i].x, y = wrecks[j][i].y;
+            uint32_t at = (uint32_t)y * n + (uint32_t)x, c = map + at * 4;
+            float px, py, own = hash1(at, 153);
+            if (!wrecks[j][i].there || game_light(c) < 0.02f || lit[at] < 0.04f)
+                continue;
+            cell_place(x, y, c, &px, &py);
+            if (px < -200 * z || py < -120 * z || px > (float)view_w + 200 * z || py > (float)view_h + 120 * z)
+                continue;
+            /* a harbour or a house may be built there one day */
+            bool taken = false;
+            for (int b = -7; b <= 7 && !taken; b++)
+                for (int a = -7; a <= 7 && !taken; a++) {
+                    uint32_t o = (uint32_t)(y + b) * n + (uint32_t)(x + a), next = RB(map + o * 4 + 1);
+                    taken = stands_here(o) || next == 28 || next == 29;
+                }
+            if (taken)
+                continue;
+            int which = own < 0.5f, snow = winter > 0.35f;
+            float shade = 0.25f + 0.75f * lit[at];
+            /* the swell breaks at her side */
+            for (int k = 0; k < 9 && winter < 0.4f; k++) {
+                float u = t * 0.32f + hash1(at + (uint32_t)k, 154), a = u - floorf(u), wide = ((float)k - 4) * 12;
+                sized(ART_FOAM + SDL_min(3, (int)(a * 4)), px + wide * z, py + (7 + 4 * a + 3 * hash1((uint32_t)k + (uint32_t)u, 155)) * z, k & 1, 1.1f, shade * 0.9f, 0.55f * sinf(a * 3.14f) * share);
+            }
+            sized(ART_WRECK + which * 2 + snow, px, py - (which ? 6 : 13) * z, hash1(at, 156) < 0.5f, 1.15f, shade, share);
+            for (int k = 0; k < 5 && winter < 0.4f; k++) {
+                float u = t * 0.27f + hash1(at + (uint32_t)k, 157), a = u - floorf(u);
+                sized(ART_FOAM + SDL_min(3, (int)(a * 4)), px + ((float)k - 2) * 19 * z, py + (11 + 4 * a) * z, k & 1, 0.9f, shade * 0.9f, 0.45f * sinf(a * 3.14f) * share);
+            }
+        }
+}
+
+/* What the beach has only now and then, by the number of its cell: cargo that was washed up, a boat, and small life */
+static void beach_find(uint32_t at, int x, int y, uint32_t c, int age, float share)
+{
+    float r = hash1(at, 160), own = hash1(at, 161), t = world.v[0][0], z = world.v[0][1], px, py, shade = 0.25f + 0.75f * lit[at];
+    float alpha = stands_here(at) ? 0 : share * (1 - ramp((float)wear[at], 20, 70));
+    if (r > 0.16f || alpha <= 0.02f)
+        return;
+    cell_place(x, y, c, &px, &py);
+    bool left = own < 0.5f;
+    if (r < 0.056f) {
+        static const float size[5] = {0.62f, 0.60f, 0.95f, 1.25f, 1.05f};
+        int what = r < 0.012f ? 0 : r < 0.021f ? 1 : r < 0.026f ? 2 : r < 0.031f ? 3 : 4;
+        if (what != 4 || age < 2)
+            sized(ART_CARGO + what, px, py, left, size[what], shade * (age == 2 ? 1.1f : 1), alpha);
+    } else if (r < 0.064f)
+        sized(ART_BOAT + (age == 2), px, py - 6 * z, left, 1.05f, shade, alpha);
+    else if (age == 2 || z < 0.55f)
+        return;                         /* the small ones stay away in winter */
+    else if (r < 0.110f) {
+        /* a crab: a quick run sideways, then it sits */
+        float u = t * (0.16f + 0.08f * own) + 30 * own, part = u - floorf(u), go = ramp(part, 0.30f, 0.52f);
+        float from = 22 * (hash1(at + (uint32_t)u, 162) - 0.5f), to = 22 * (hash1(at + (uint32_t)u + 1, 162) - 0.5f);
+        bool runs = go > 0 && go < 1;
+        sized(ART_CRAB + (runs ? (int)(t * 11) & 1 : sinf(t * 1.7f + 9 * own) > 0.8f ? 2 : 0), px + (from + (to - from) * go) * z, py, left, 0.46f, shade, alpha);
+    } else if (r < 0.118f) {
+        /* a turtle on its long way over the sand */
+        float u = t / 64 + own, part = 2 * fabsf(u - floorf(u) - 0.5f);
+        sized(ART_TURTLE + ((int)(t * 1.6f) & 1), px + (part - 0.5f) * 40 * z, py, u - floorf(u) < 0.5f, 0.66f, shade, alpha);
+    } else if (r < 0.150f) {
+        /* sandpipers trip along the edge of the water, stop and pick */
+        for (int k = 0; k < 2 + (int)(own * 2.9f); k++) {
+            float mine = hash1(at + (uint32_t)k, 163), u = t * 0.22f + 0.05f * mine + 20 * own, part = u - floorf(u), go = ramp(part, 0.10f + 0.1f * mine, 0.55f + 0.1f * mine);
+            uint32_t step = (uint32_t)(int)floorf(u);
+            float from = 54 * (hash1(at + step, 164) - 0.5f), to = 54 * (hash1(at + step + 1, 164) - 0.5f);
+            bool runs = go > 0 && go < 1;
+            int art = runs ? ART_PIPER + ((int)(t * 13 + 5 * mine) & 1) : ART_PIPER + (sinf(t * 5 + 9 * mine) > 0.45f ? 2 : 0);
+            sized(art, px + (from + (to - from) * go + 13 * ((float)k - 1)) * z, py + (7 * mine - 3) * z, to < from, 0.44f, shade, alpha);
+        }
+    }
+}
+
 /* What grows and lies at the water, by its kind: reeds, grass and flowers at a river; reeds and lilies in a lake;
  * shells, stones, driftwood and dry grass on the sea's beach. Each belongs to its cell and never moves. */
 static void shore_things(float share)
@@ -948,6 +1060,10 @@ static void shore_things(float share)
                     art = ART_PEBBLE + (age == 2);
                 else if (r < 0.20f)
                     art = ART_DRIFT + (age == 2);
+                else if (r < 0.34f && far >= -7)
+                    art = ART_WEED + one;
+                else if (r > 0.55f && far >= -9)
+                    beach_find(at, x, y, c, age, share);
             }
 #undef LEANS
 #undef STONES
@@ -1026,7 +1142,7 @@ static void on_the_water(void)
     if (near > 0.02f && open > 0.05f)
         water_birds(open * near);
     if (near > 0.02f)
-        shore_things(near);
+        shore_things(near), draw_wrecks(near);
     if (!water_mesh.n)
         return;
     draw_sized();

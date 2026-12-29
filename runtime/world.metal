@@ -506,6 +506,40 @@ static float round_shore(Ground g, float2 p, float d, thread float2 &sea_side)
     return mix(is, d, smoothstep(24.0, 40.0, abs(d)));
 }
 
+/* A reef along some stretches of the coast: coral heads in shallow, clear water, by their place on the map. in: how much
+ * of one is here */
+static float3 reef(Ground g, float2 p, float d, float t, thread float &in)
+{
+    float where = drift(g.noise, p * 0.085 + 310.0).a;
+    in = smoothstep(0.56, 0.63, where + 0.05 * (drift(g.noise, p * 0.5 + 40.0).b - 0.5)) * smoothstep(12.0, 26.0, d) * (1.0 - smoothstep(76.0, 104.0, d + 24.0 * (drift(g.noise, p * 0.4 + 200.0).b - 0.5)));
+    if (in <= 0.0)
+        return 0.0;
+    /* the water moves what lies under it */
+    float2 q = p + float2(1.6 * sin(t * 1.3 + p.y * 0.11), 0.8 * sin(t * 1.7 + p.x * 0.09));
+    float3 c = mix(float3(0.30, 0.62, 0.62), float3(0.50, 0.74, 0.62), drift(g.noise, p * 0.7 + 90.0).b);     /* sand below */
+    float3 heads = c;
+    float2 cell = float2(27.0, 17.0), at = q / cell;
+    float over = -1.0;
+    for (int j = -1; j <= 1; j++)
+        for (int i = -1; i <= 1; i++) {
+            float2 k = floor(at) + float2(i, j), o = float2(hash(k * 3.0 + 7.0), hash(k * 3.0 + 19.0));
+            float own = hash(k * 3.0 + 31.0), size = 0.34 + 0.42 * hash(k * 3.0 + 43.0);
+            if (own > 0.80)
+                continue;
+            float2 v = (at - k - 0.2 - 0.6 * o) * cell / 17.0;
+            float r = length(v * float2(0.85, 1.25)) / size + 0.22 * sin(atan2(v.y, v.x) * (5.0 + floor(own * 6.0)) + own * 40.0);
+            if (r > 1.0 || k.y + o.y < over)
+                continue;
+            over = k.y + o.y;
+            float3 hue = own < 0.13 ? float3(0.95, 0.46, 0.34) : own < 0.26 ? float3(0.90, 0.46, 0.66) : own < 0.38 ? float3(0.62, 0.42, 0.78) :
+                         own < 0.50 ? float3(0.92, 0.74, 0.36) : own < 0.62 ? float3(0.42, 0.66, 0.36) : float3(0.30, 0.52, 0.62);
+            float light = 0.92 - 0.35 * (v.x + v.y) / size - 0.30 * smoothstep(0.62, 1.0, r);
+            heads = hue * floor((light + 0.22 * (hash(floor(q / 2.0) + 5.0) - 0.5)) * 6.0 + 0.5) / 6.0;
+        }
+    /* from far off only its colour */
+    return mix(c, heads, 0.35 + 0.65 * smoothstep(0.45, 0.9, g.zoom));
+}
+
 /* swell that runs to the shore, breaks, and washes up the sand; d in the game's pixels, land below 0 */
 static float3 sea(Ground g, float3 land, float2 p, float d, float bright, float winter, float lake)
 {
@@ -542,6 +576,13 @@ static float3 sea(Ground g, float3 land, float2 p, float d, float bright, float 
     int i = clamp(int(floor(h + (dither - 0.5) * 0.9 + 0.5)), 0, 7);
     /* the pattern of the dither alone is a chequered cloth from near by */
     float3 x = mix(SEA[i], mix(SEA[clamp(int(floor(h)), 0, 7)], SEA[clamp(int(floor(h)) + 1, 0, 7)], fract(h)), 0.7);
+    if (lake < 0.5 && winter < 0.9) {
+        float there;
+        float3 coral = reef(g, p, d, q, there);
+        /* clear and light over it, and the light plays on the ground */
+        float play = smoothstep(0.045, 0.0, abs(n3 - 0.5)) * 0.16;
+        x = mix(x, mix(x + 0.06, coral * float3(0.84, 1.02, 1.04) + play, 0.86), there);
+    }
     float wide = 0.0, line = a.y + floor(n * 20.0);
     for (int k = -2; k <= 2; k++)
         wide += drift(g.noise, float2(a.x - q * 14.0 + float(k), floor(a.y))).r * 0.2;
@@ -859,6 +900,17 @@ fragment Out world_ground(In in [[stage_in]], constant World &w [[buffer(0)]],
         float4 k = rocks.sample(soft, uv);
         float sand = smoothstep(0.02, 0.10, c.r - c.g) * smoothstep(0.20, 0.35, (c.r - c.b) / max(c.r, 0.02)) * (1.0 - grass) * (1.0 - max(k.r, k.g)) * smoothstep(-180.0, -140.0, sd);
         c = mix(c, lum(c) * mix(float3(1.18, 1.02, 0.70), float3(0.94, 0.86, 0.60), k.a), mix(0.55, 0.75, k.a) * sand * (1.0 - winter));
+    }
+    if (w.on.y > 0.5 && sd > -125.0 && sd < -4.0 && winter < 1.0 && grass > 0.0) {
+        /* the wind carries the beach into the meadow here and there: tongues of sand with ripples */
+        float4 k = rocks.sample(soft, uv);
+        float reach = 20.0 + 50.0 * smoothstep(0.40, 0.66, cloudy(noise, a * 0.45 + 150.0).b) + 14.0 * (n.g - 0.5) + 5.0 * (n.r - 0.5);
+        float dune = steps(smoothstep(12.0, -14.0, -sd - reach + 34.0 * (n.r - 0.5) + 20.0 * (n.g - 0.5)), 8.0, g.grain) * (1.0 - k.a) * (1.0 - smoothstep(0.02, 0.3, e.a)) * (1.0 - max(k.r, k.g)) * grass * (1.0 - winter);
+        float ripple = sin((a.y * 1.9 + a.x * 0.5 + 7.0 * n.b) * 1.15);
+        float3 sand = float3(0.74, 0.59, 0.30) * (0.90 + 0.30 * (n.r - 0.5) + 0.03 * ripple) * (0.76 + 0.40 * smoothstep(0.08, 0.40, l)) * mix(0.62, 1.0, smoothstep(0.25, 0.8, bright));
+        c = mix(c, sand * bright, 0.92 * dune);
+        grass *= 1.0 - dune;
+        l = lum(c);
     }
     /* trodden paths, and the darker ground where was a fight */
     if (w.on.z > 0.5) {

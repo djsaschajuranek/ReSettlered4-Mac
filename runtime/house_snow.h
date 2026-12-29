@@ -11,11 +11,12 @@ enum { BARE_WALL, TOP_PART, PAVED, ROOF };         /* ROOF + the number of its s
 static bool plan_for(const Pic *p, Plan *best, int *ox, int *oy)
 {
     int w = p->pub.w, h = p->pub.h, top[1024], line[1024];
+    const uint32_t *px = p->back ? p->back : p->px;         /* a mill's sails would change its outline */
     float most = 0.45f;
     if (w > 1024)
         return false;
     for (int x = 0; x < w; x++)
-        for (top[x] = 0; top[x] < h && !opaque(p->px[top[x] * w + x]);)
+        for (top[x] = 0; top[x] < h && !opaque(px[top[x] * w + x]);)
             top[x]++;
     for (int i = 0; i < (int)SDL_arraysize(house_plans); i++) {
         int pw = house_plans[i].w, ph = house_plans[i].h, dx = w - pw, dy = h - ph, x0 = 0, y0 = 0, in = 0, full = 0;
@@ -45,7 +46,7 @@ static bool plan_for(const Pic *p, Plan *best, int *ox, int *oy)
             for (int x = 0; x < pw; x += 3)
                 for (int j = 0; j < plan.n; j++)
                     if (in_shape(plan.part[j].at, plan.part[j].n, (float)x + 0.5f, (float)y + 0.5f)) {
-                        in++, full += opaque(p->px[(y + y0) * w + x + x0]);
+                        in++, full += opaque(px[(y + y0) * w + x + x0]);
                         break;
                     }
         float fits = (in ? (float)full / (float)in : 1) - 0.002f * (float)(dx + dy) - (plan.n ? 0.03f * off : 0.3f);     /* one without roofs says little */

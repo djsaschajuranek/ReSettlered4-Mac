@@ -383,7 +383,7 @@ static void dust(Pic *p, float roof, float caps)
             bool slate = c[2] > c[0] * 1.2f && c[2] > c[1] * 1.05f && l[i] > 0.12f;
             if (roof > 0 && under < roof + (slate ? 0.20f : 0) - 0.12f * n) {
                 float t = (n + 0.9f * (l[i] - low[i]) * 2 - 0.30f) / 0.22f;
-                if (p->pub.kind == SPRITE_TREE)     /* less and less down to the lowest boughs */
+                if (p->pub.kind != SPRITE_BUILDING) /* less and less down to the lowest boughs */
                     t -= 2.6f * clamp1((under - 0.45f) / 0.6f);
                 t = floorf(clamp1(t) * 4 + dots(x - gx, y - gy, 9) * 0.9f) / 4 * 0.92f;
                 s = s > t ? s : t;
@@ -663,7 +663,7 @@ static void bare_banner(Pic *p)
     free(m), free(label);
 }
 
-/* The roof next to a mill's sails and through a fisher's net, by its colour: straw is yellow where the sails' wood
+/* The roof next to a mill's sails, where roof_of does not know it, and through a fisher's net, by its colour: straw is yellow where the sails' wood
  * is redder and their cloth grey, and a net is grey, too. */
 static bool roof_there(const uint32_t *px, int stride, int species)
 {
@@ -682,8 +682,73 @@ static bool roof_there(const uint32_t *px, int stride, int species)
 
 static bool behind(const Pic *p, int at)
 {
-    int w = p->pub.w, x = at % w, y = at / w;
+    int w = p->pub.w, x = at % w, y = at / w, near = 0;
+    if (p->back) {
+        for (int j = -1; j <= 1 && x > 0 && y > 0 && x < w - 1 && y < p->pub.h - 1; j++)
+            for (int i = -1; i <= 1; i++)
+                near += p->px[at + j * w + i] == p->back[at + j * w + i];
+        return near > 6 && p->px[at] == p->back[at];
+    }
     return (p->species == WINDMILL || p->species == FISHERHUT) && x > 0 && y > 0 && x < w - 1 && y < p->pub.h - 1 && roof_there(p->px + at, w, p->species);
+}
+
+/* The wind drives snow against one side of a cactus: it sticks between the spines there, in patches. */
+static void blown_on(Pic *p)
+{
+    int W = p->pub.w * 2, H = p->pub.h * 2;
+    for (int y = 0; y < H; y++)
+        for (int x = 0, in = 0; x < W; x++) {
+            uint32_t *q = &p->snow[y * W + x];
+            in = opaque(*q) ? in + 1 : 0;
+            float n = 0.75f * cloud(x / 2 + 500, y + 500, 9, 41) + 0.25f * dots(x, y, 43), c[3];
+            if (!in || (float)in > 7 * (n - 0.30f) / 0.35f)
+                continue;
+            unpack(*q, c);
+            float k = in == 1 ? 0.80f : 0.98f - 0.03f * (float)in;
+            const float white[3] = {0.88f * k, 0.94f * k, k};
+            for (int j = 0; j < 3; j++)
+                c[j] = clamp1(0.12f * c[j] + 0.88f * white[j]);
+            *q = pack(c, 1);
+        }
+}
+
+/* The game's timber frames are black on the side away from the light; beside a scaffold in full colour that looks
+ * burnt. They get the dark brown of wood in the shade, where wood is near and not stone; the outline stays. */
+static void shaded_timber(Pic *p)
+{
+    int W = p->pub.w * 2, H = p->pub.h * 2;
+    int (*sum)[2] = calloc((size_t)(W + 1) * (H + 1), sizeof *sum);
+    if (!sum)
+        fatal("out of memory for a picture");
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            float c[3];
+            unpack(p->hd[y * W + x], c);
+            bool lit = opaque(p->hd[y * W + x]) && SDL_max(c[0], c[1]) > 0.24f, wood = c[0] > 1.35f * c[2] && c[0] >= c[1];
+            for (int k = 0; k < 2; k++)
+                sum[(y + 1) * (W + 1) + x + 1][k] = (lit && wood == !k) + sum[y * (W + 1) + x + 1][k] + sum[(y + 1) * (W + 1) + x][k] - sum[y * (W + 1) + x][k];
+        }
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            uint32_t *q = &p->hd[y * W + x];
+            float c[3], v, near[2];
+            unpack(*q, c);
+            v = SDL_max(c[0], SDL_max(c[1], c[2]));
+            if (!opaque(*q) || v > 0.40f)
+                continue;
+            int x0 = SDL_max(x - 9, 0), x1 = SDL_min(x + 10, W), y0 = SDL_max(y - 9, 0), y1 = SDL_min(y + 10, H);
+            for (int k = 0; k < 2; k++)
+                near[k] = (float)(sum[y1 * (W + 1) + x1][k] - sum[y0 * (W + 1) + x1][k] - sum[y1 * (W + 1) + x0][k] + sum[y0 * (W + 1) + x0][k]);
+            bool rim = !x || !y || x == W - 1 || y == H - 1 || !opaque(q[-1]) || !opaque(q[1]) || !opaque(q[-W]) || !opaque(q[W]);
+            float much = (near[0] + 6) / (near[0] + 2.5f * near[1] + 6) * (rim ? 0.45f : 1);
+            /* its grain runs up the beams */
+            float to = 0.19f + 0.525f * v + 0.05f * (cloud(x + 300, y / 5 + 300, 3, 61) - 0.5f);
+            const float brown[3] = {to, 0.60f * to, 0.33f * to};
+            for (int k = 0; k < 3; k++)
+                c[k] += (SDL_max(brown[k], c[k]) - c[k]) * much;
+            *q = pack(c, 1);
+        }
+    free(sum);
 }
 
 static void winter_picture(Pic *p)
@@ -725,12 +790,15 @@ static void winter_picture(Pic *p)
         }
     uint8_t *what = NULL;
     uint32_t *hd = p->hd;
+    bool bush = kind == SPRITE_DECO && BUSH(p->species), cactus = kind == SPRITE_DECO && CACTUS(p->species);
     p->hd = kind == SPRITE_DECO || kind == SPRITE_PLANT ? p->snow : p->hd;
     if (kind != SPRITE_BUILDING)
-        dust(p, kind == SPRITE_TREE ? 1.15f : 0, kind == SPRITE_TREE ? 5 : 4);
+        dust(p, kind == SPRITE_TREE || bush ? 1.15f : 0, cactus ? 11 : kind == SPRITE_TREE || bush ? 5 : 4);
     else if (!(what = house_snow(p)))
         dust(p, W * H < 24000 ? 0 : 0.56f, 4);
     p->hd = hd;
+    if (cactus)
+        blown_on(p);
     if (kind == SPRITE_BUILDING && p->species >= 45 && p->species <= 48)
         bare_banner(p);
     if (kind == SPRITE_BUILDING)

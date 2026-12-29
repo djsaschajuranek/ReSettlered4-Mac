@@ -366,8 +366,15 @@ switch it differently.
   tiles show, more stays on the ridge, on thatch and on turf, and only a flat
   roof has a closed cover. Where a roof ends is in the house's plan: the
   outlines P go round its tiles, D is a paved yard or a lawn before it.
-- The roof next to a mill's sails and through a fisher's net is known by its
-  colour (`behind`), so it has its snow while they move.
+- The roof behind a mill's sails is known from the game's own picture of the
+  mill without them (`mill_picture` in `world.c`, `sharp_mill`), so it has its
+  snow whether they turn or stand; through a fisher's net it is known by its
+  colour (`behind`).
+- The sea's beach has its own things (`world_beach.h`): wrecks, boats, crabs,
+  turtles and flotsam, and a reef before it (`reef` in `world.metal`). Where
+  they lie comes from the map, so both players see the same.
+- Ghosts in the desert (`ghosts` in `world_life.h`) stand for 9 seconds, glide
+  on for 13 and stand again. They are only drawn and know nothing of the game.
 - Where two pictures of a house have the same pixels they get the same snow
   (`keep_snow`), or it would jump when a worker steps out.
 - A landscape texture is filled once, the game's cache pages for figures all

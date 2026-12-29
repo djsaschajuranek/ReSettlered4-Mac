@@ -8,7 +8,9 @@
 
 #define SHADOW 0x7000
 
-static void unpack(uint16_t *row, uint32_t pitch, int w, const uint8_t *in, const uint16_t *palette)
+void unpack(uint16_t *row, uint32_t pitch, int w, const uint8_t *in, const uint16_t *palette);      /* world.c, too */
+
+void unpack(uint16_t *row, uint32_t pitch, int w, const uint8_t *in, const uint16_t *palette)
 {
     uint16_t *out = row;
     int left = w;

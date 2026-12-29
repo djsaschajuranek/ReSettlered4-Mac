@@ -107,6 +107,21 @@ static const struct { int width; float x, y, xx, xy, yy; } sweeps[4] = {
 /* GfxEngine asks for an object's picture just before it queues it */
 static bool asked, flying;
 
+void unpack(uint16_t *row, uint32_t pitch, int w, const uint8_t *in, const uint16_t *palette);
+
+/* The answer names the house's own picture, without what moves on it, and its palette: snow lies behind the sails, too. */
+static void mill_picture(int mill, uint32_t info)
+{
+    uint32_t pic = RD(info);
+    int w = RW(pic), h = RW(pic + 2);
+    uint16_t *px = calloc((size_t)w * (h + 2), 2);
+    if (px) {
+        unpack(px, (uint32_t)w * 2, w, MEM_PTR(pic + 12), (const uint16_t *)MEM_PTR(RD(info + 4)));
+        sharp_mill(px, w, h, (float)(int16_t)RW(pic + 4) + sweeps[mill].x, (float)(int16_t)RW(pic + 6) + sweeps[mill].y, sweeps[mill].xx);
+    }
+    free(px);
+}
+
 MOD_REPLACE(FN_OBJECT_INFO)
 {
     uint32_t id = ECX & 0xffff, o = id ? RD(MAP_OBJECTS + id * 4) : 0;
@@ -143,6 +158,8 @@ MOD_REPLACE(FN_OBJECT_INFO)
     for (int i = 0; now.s.kind == SPRITE_BUILDING && now.s.species == WINDMILL && i < 4; i++)
         if ((int)RW(RD(EAX)) == sweeps[i].width)
             now.mill = i;
+    if (now.mill >= 0 && sharp_mill(NULL, 0, 0, 0, 0, sweeps[now.mill].xx))
+        mill_picture(now.mill, EAX);
     /* the river is drawn wider than the game's own, over the roots of what grows at its bank */
     if ((now.s.kind == SPRITE_DECO || now.s.kind == SPRITE_PLANT) && patch_on(P_NATURE))
         now.s.hidden = at_river(RD(MAP_CELLS), (int)(now.place & 0xffff), (int)(now.place >> 16)) ||
@@ -273,6 +290,7 @@ static void light(float x, float y, float radius, float r, float g, float b, flo
 /* ---- our own little pictures ---- */
 
 #include "world_art.h"
+static void find_wrecks(uint32_t map, uint32_t n);
 
 static void picture(GpuTex *target, int art, float x, float y, bool flip, float shade, float alpha)
 {
@@ -520,6 +538,7 @@ static void draw_masks(void)
     }
     if (map != shore_map || n != shore_n || SDL_GetTicks() > shore_at + 30000) {
         find_shore(map, n);
+        find_wrecks(map, n);
         shore_at = SDL_GetTicks();
     }
     /* an even row first, and a width that stays while the zoom changes a little: gpu_world_grid's net */

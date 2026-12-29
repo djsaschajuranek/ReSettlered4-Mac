@@ -48,6 +48,7 @@ typedef struct Pic {
     int16_t *stand;                 /* a house: the lowest row of each column in every picture of it, so no worker's: its shadow's foot */
     bool mate;                      /* learn_moves found the last new house to be the same */
     bool bare;                      /* a windmill whose sails are not known yet: snow would stick to them */
+    const uint32_t *back;           /* a windmill: what is behind its sails (roof_of) */
     bool old;                       /* it knew too little of what moves: another one takes its place */
     SharpPic pub;
 } Pic;
@@ -598,6 +599,8 @@ static int SDLCALL work(void *arg)
             if (p->pub.kind == SPRITE_SETTLER || p->pub.kind == SPRITE_ANIMAL)
                 figure(p);
             sulfur_sign(p);
+            if (p->pub.kind == SPRITE_PILE && p->species >= FRAMEWORK && p->species < EFFECT)
+                shaded_timber(p);
             winter_picture(p);
         }
         SDL_SetAtomicInt(&p->done, 1);
@@ -750,6 +753,80 @@ static bool snowy_near(const Pic *b, int x, int y)
     return false;
 }
 
+/* every picture of every frame passes here: four lanes of two pixels */
+static uint64_t hash_of(const uint32_t *px, int stride, int w, int h, uint64_t v)
+{
+    uint64_t k[4] = {v, v ^ 0x243f6a8885a308d3u, v ^ 0x13198a2e03707344u, v ^ 0xa4093822299f31d0u};
+    for (int y = 0; y < h; y++) {
+        const uint32_t *row = px + (size_t)y * stride;
+        int x = 0;
+        for (; x + 8 <= w; x += 8) {
+            uint64_t a[4];
+            memcpy(a, row + x, sizeof a);
+            for (int i = 0; i < 4; i++)
+                k[i] = (k[i] ^ a[i]) * 0x9e3779b97f4a7c15u, k[i] ^= k[i] >> 29;
+        }
+        for (; x < w; x++)
+            k[x & 3] = (k[x & 3] ^ row[x]) * 0x9e3779b97f4a7c15u, k[x & 3] ^= k[x & 3] >> 29;
+    }
+    for (int i = 0; i < 4; i++)
+        v = (v ^ k[i]) * 0x9e3779b97f4a7c15u, v ^= v >> 29;
+    return v;
+}
+
+/* What is behind a windmill's sails: the game's picture of the mill without them, for each people (sharp_mill), and the
+ * same laid under each size of picture that comes, which may have a flag at its top. Kept for good: a picture may be
+ * made with it at any time. */
+static struct { int w, h; float x, y, shape; uint32_t *px; } mills[4];
+static struct { int w, h; float shape; uint32_t *back; } roofs[12];
+
+bool sharp_mill(const uint16_t *argb4, int w, int h, float x, float y, float shape)
+{
+    size_t m = 0;
+    while (m < SDL_arraysize(mills) && mills[m].px && mills[m].shape != shape)
+        m++;
+    if (m == SDL_arraysize(mills) || mills[m].px)
+        return false;
+    if (!argb4 || !(mills[m].px = malloc((size_t)w * h * 4)))
+        return true;
+    mills[m].w = w, mills[m].h = h, mills[m].x = x, mills[m].y = y, mills[m].shape = shape;
+    for (int i = 0; i < w * h; i++) {
+        uint32_t c = argb4[i];
+        mills[m].px[i] = c >> 12 < 15 ? 0 : (c >> 8 & 15) * 17 | (c >> 4 & 15) * 17 << 8 | (c & 15) * 17 << 16 | 0xff000000u;
+    }
+    return false;
+}
+
+static const uint32_t *roof_of(const uint32_t *px, int stride, int w, int h, const float *sails)
+{
+    size_t r = 0, m = 0;
+    while (r < SDL_arraysize(roofs) && roofs[r].back && (roofs[r].w != w || roofs[r].h != h || roofs[r].shape != sails[2]))
+        r++;
+    if (r == SDL_arraysize(roofs) || roofs[r].back)
+        return r < SDL_arraysize(roofs) ? roofs[r].back : NULL;
+    while (m < SDL_arraysize(mills) && (!mills[m].px || mills[m].shape != sails[2]))
+        m++;
+    if (m == SDL_arraysize(mills) || !(roofs[r].back = calloc((size_t)w * h, 4)))
+        return NULL;
+    roofs[r].w = w, roofs[r].h = h, roofs[r].shape = sails[2];
+    /* the picture lost a rim on its way, for all peoples 2 pixels so far: where most is the same */
+    int x0 = 0, y0 = 0, most = -1;
+    for (int k = 0; k < 81; k++) {
+        int i = (int)lroundf(sails[0] - mills[m].x) + k % 9 - 4, j = (int)lroundf(sails[1] - mills[m].y) + k / 9 - 4, same = 0;
+        for (int y = SDL_max(j, 0); y < h && y - j < mills[m].h; y += 2)
+            for (int x = SDL_max(i, 0); x < w && x - i < mills[m].w; x++) {
+                uint32_t c = mills[m].px[(y - j) * mills[m].w + x - i];
+                same += c && c == px[(size_t)y * stride + x];
+            }
+        if (same > most)
+            most = same, x0 = i, y0 = j;
+    }
+    for (int y = SDL_max(y0, 0); y < h && y - y0 < mills[m].h; y++)
+        for (int x = SDL_max(x0, 0); x < w && x - x0 < mills[m].w; x++)
+            roofs[r].back[y * w + x] = mills[m].px[(y - y0) * mills[m].w + x - x0];
+    return roofs[r].back;
+}
+
 /* A tile not seen before is the house's with the game's own pixels where those differ, until the sharp one
  * is there: a house that waited for all of its tiles would stand still for seconds. */
 static void make_rough(Tile *t, const Pic *b, const uint32_t *px, int stride, int x, int y, int tw, int th)
@@ -767,7 +844,7 @@ static void make_rough(Tile *t, const Pic *b, const uint32_t *px, int stride, in
                 uint32_t own = *at;
                 /* the roof a net or a sail has just left has its snow, too */
                 bool same = own == b->px[by * w + bx] || (k && b->laid && (b->species == WINDMILL || b->species == FISHERHUT) &&
-                    bx > 0 && by > 0 && bx < w - 1 && by < b->pub.h - 1 && roof_there(at, stride, b->species) && snowy_near(b, bx, by));
+                    bx > 0 && by > 0 && bx < w - 1 && by < b->pub.h - 1 && (b->back ? own == b->back[by * w + bx] : roof_there(at, stride, b->species)) && snowy_near(b, bx, by));
                 to[j * tw * 2 + i] = same ? from[(size_t)(y * 2 + j) * w * 2 + x * 2 + i] : own;
             }
     }
@@ -801,7 +878,7 @@ static bool tile_differs(const uint32_t *a, int wa, const uint32_t *b, int wb, i
 
 static uint64_t tile_key(const Pic *b, int n, const uint32_t *px, int stride, int w, int h)
 {
-    uint64_t v = b->hash ^ (uint64_t)(n + 1) * 0xd6e8feb86659fd93u;
+    uint64_t v = b->hash ^ (uint64_t)(n + 1) * 0xd6e8feb86659fd93u ^ (uint64_t)(b->back != NULL) << 61;
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++)
             v = (v ^ px[(size_t)y * stride + x]) * 0x9e3779b97f4a7c15u, v ^= v >> 29;
@@ -1053,13 +1130,14 @@ void sharp_free(SharpSheet *s)
     free(s);
 }
 
-static Pic *order(const uint32_t *px, int stride, int w, int h, int kind, int species, uint64_t hash)
+static Pic *order(const uint32_t *px, int stride, int w, int h, int kind, int species, uint64_t hash, const uint32_t *back)
 {
     Pic *p = calloc(1, sizeof *p);
     if (!p || !(p->px = malloc((size_t)w * h * 4)))
         fatal("out of memory for a picture");
     for (int y = 0; y < h; y++)
         memcpy(p->px + (size_t)y * w, px + (size_t)y * stride, (size_t)w * 4);
+    p->back = back;
     p->hash = hash, p->species = species, p->boxes = patch_on(P_VILLAGE);
     p->pub.w = w, p->pub.h = h, p->pub.kind = kind, p->pub.key = hash;
     p->next = buckets[hash % BUCKETS];
@@ -1074,27 +1152,6 @@ static void send_out(Pic *p)
     waiting = p;
     SDL_SignalCondition(wake);
     SDL_UnlockMutex(lock);
-}
-
-/* every picture of every frame passes here: four lanes of two pixels */
-static uint64_t hash_of(const uint32_t *px, int stride, int w, int h, uint64_t v)
-{
-    uint64_t k[4] = {v, v ^ 0x243f6a8885a308d3u, v ^ 0x13198a2e03707344u, v ^ 0xa4093822299f31d0u};
-    for (int y = 0; y < h; y++) {
-        const uint32_t *row = px + (size_t)y * stride;
-        int x = 0;
-        for (; x + 8 <= w; x += 8) {
-            uint64_t a[4];
-            memcpy(a, row + x, sizeof a);
-            for (int i = 0; i < 4; i++)
-                k[i] = (k[i] ^ a[i]) * 0x9e3779b97f4a7c15u, k[i] ^= k[i] >> 29;
-        }
-        for (; x < w; x++)
-            k[x & 3] = (k[x & 3] ^ row[x]) * 0x9e3779b97f4a7c15u, k[x & 3] ^= k[x & 3] >> 29;
-    }
-    for (int i = 0; i < 4; i++)
-        v = (v ^ k[i]) * 0x9e3779b97f4a7c15u, v ^= v >> 29;
-    return v;
 }
 
 /* A worker who steps out makes the picture larger, and it is another house then. What moves is known from
@@ -1258,7 +1315,7 @@ static const uint32_t *tiles_for(Pic *b, const uint32_t *px, int stride, const u
         x0 = SDL_min(x0, x), x1 = SDL_max(x1, x + TILE_SIDE), y0 = SDL_min(y0, y), y1 = SDL_max(y1, y + TILE_SIDE);
     }
     if (missing) {
-        Pic *p = order(px, stride, w, h, b->pub.kind, b->species, 0);
+        Pic *p = order(px, stride, w, h, b->pub.kind, b->species, 0, b->back);
         p->base = b, p->bare = b->bare;
         if (!(p->moves = malloc((size_t)w * h)))
             fatal("out of memory for a picture");
@@ -1319,7 +1376,7 @@ const SharpPic *sharp_pic(SharpSheet *s, int x0, int y0, int x1, int y1, int kin
         for (p = buckets[v % BUCKETS]; p && (p->hash != v || p->old || p->pub.w != w || p->pub.h != h); p = p->next)
             ;
         if (!p) {
-            p = order(px, s->w, w, h, kind, species, v);
+            p = order(px, s->w, w, h, kind, species, v, kind == SPRITE_BUILDING && species == WINDMILL && sails ? roof_of(px, s->w, w, h, sails) : NULL);
             if (kind == SPRITE_BUILDING) {
                 learn_moves(p);
                 if (sails)
@@ -1347,11 +1404,11 @@ const SharpPic *sharp_pic(SharpSheet *s, int x0, int y0, int x1, int y1, int kin
         }
         /* figures and flowers come a few at a time all along */
         lacks += (!p->failed || p->hd) && (kind == SPRITE_BUILDING || kind == SPRITE_STONE || kind == SPRITE_TREE || kind == SPRITE_CONIFER || kind == SPRITE_DEAD_TREE || w * h > 40 * 40);
-        if (!SDL_GetAtomicInt(&p->done) || p->failed)
-            return NULL;
-        p->failed = true;       /* too large for the network, or on its way with the next frame */
-        if (p->hd)
-            p->queue = finished, finished = p;
+        if (SDL_GetAtomicInt(&p->done) && !p->failed) {
+            p->failed = true;   /* too large for the network, or on its way with the next frame */
+            if (p->hd)
+                p->queue = finished, finished = p;
+        }
         return NULL;
     }
     seen(p);
@@ -1423,6 +1480,11 @@ void sharp_upload(SharpSheet **at, const uint32_t *rgba, int tw, int th, int x, 
     (void)at, (void)rgba, (void)tw, (void)th, (void)x, (void)y, (void)w, (void)h;
 }
 void sharp_free(SharpSheet *s) { (void)s; }
+bool sharp_mill(const uint16_t *argb4, int w, int h, float x, float y, float shape)
+{
+    (void)argb4, (void)w, (void)h, (void)x, (void)y, (void)shape;
+    return false;
+}
 const SharpPic *sharp_pic(SharpSheet *s, int x0, int y0, int x1, int y1, int kind, int species, const float *sails)
 {
     (void)s, (void)x0, (void)y0, (void)x1, (void)y1, (void)kind, (void)species, (void)sails;

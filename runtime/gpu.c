@@ -988,7 +988,7 @@ static void add_sprite(GpuTex *target, GpuTex *tex, const Vertex *v, uint32_t n,
     if (sprite_now.kind && sprite_now.kind < SPRITE_OWN && tex->sheet && !kept_tree && !rising && !once)
     {
         const float *e = sprite_now.sails, sails[5] = {(e[0] - x0) / zoom, (e[1] - y0) / zoom, e[2], e[3], e[4]};
-        pic = sharp_pic(tex->sheet, sx, sy, sx + sw, sy + sh, site && part ? SPRITE_BUILDING : sprite_now.kind, sprite_now.species, e[2] > 0 ? sails : NULL);
+        pic = sharp_pic(tex->sheet, sx, sy, sx + sw, sy + sh, site && part ? SPRITE_BUILDING : sprite_now.kind, sprite_now.species + (site && !part ? FRAMEWORK : 0), e[2] > 0 ? sails : NULL);
     }
     const uint32_t *grid = pic ? pic->tiles : NULL;
     Vertex old[6];
