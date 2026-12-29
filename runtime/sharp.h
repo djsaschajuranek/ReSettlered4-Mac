@@ -107,4 +107,7 @@ void sharp_frame(void);
 /* true once after a landscape texture was finished: what is drawn with it is out of date */
 bool sharp_ground_changed(void);
 
+/* whether snow lies or soon will: only then what changes at a house is made with it, too */
+void sharp_snow(bool near);
+
 #endif

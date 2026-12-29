@@ -1,6 +1,7 @@
 /* sharp_pixels: every picture of the texture cache, by its content, goes through a small network
  * (sharp_net_mac.m) on a thread of its own and comes back as clean pixels at twice the size. The
  * sheets stay as the game laid them out, so a draw only takes the other sheet. */
+#include <pthread.h>
 #include <SDL3/SDL.h>
 #include <math.h>
 #include <stdlib.h>
@@ -49,6 +50,7 @@ typedef struct Pic {
     bool mate;                      /* learn_moves found the last new house to be the same */
     bool bare;                      /* a windmill whose sails are not known yet: snow would stick to them */
     const uint32_t *back;           /* a windmill: what is behind its sails (roof_of) */
+    bool green;                     /* made without snow */
     bool old;                       /* it knew too little of what moves: another one takes its place */
     SharpPic pub;
 } Pic;
@@ -69,9 +71,12 @@ static bool ground_changed;
 static SDL_Mutex *lock;
 static SDL_Condition *wake;
 static Pic *waiting;
+static SDL_Mutex *opening;
 static SDL_Mutex *busy;         /* held while the network runs */
 static bool stopped, stops;
 static int state;               /* 0 unknown, 1 on, -1 off */
+static SDL_AtomicInt hurry;     /* a view is waited for (sharp_lacking) */
+static SDL_AtomicInt snows;     /* winter is near or there (sharp_snow) */
 
 #include "sharp_keep.h"
 
@@ -93,9 +98,44 @@ static void blur(float *a, int w, int h, int n, float sigma, bool wrap)
         k[i] /= sum;
     for (int pass = 0; pass < 2; pass++) {
         int len = pass ? h : w, lines = pass ? w : h, step = (pass ? w : 1) * n, next = (pass ? 1 : w) * n;
+        if (pass && !wrap) {
+            /* whole rows at once, the same sums in the same order: the machine adds many of them in one go */
+            size_t row = (size_t)w * n;
+            float *all = malloc(row * h * sizeof *all);
+            if (!all)
+                fatal("out of memory for a picture");
+            for (int y = 0; y < h; y++) {
+                float *restrict s = all + y * row;
+                const float *mid = a + y * row;
+                for (size_t x = 0; x < row; x++)
+                    s[x] = mid[x] * k[0];
+                for (int j = 1; j <= r; j++) {
+                    const float *lo = a + (size_t)(y - j < 0 ? 0 : y - j) * row, *hi = a + (size_t)(y + j >= h ? h - 1 : y + j) * row;
+                    for (size_t x = 0; x < row; x++)
+                        s[x] += k[j] * (lo[x] + hi[x]);
+                }
+            }
+            memcpy(a, all, row * h * sizeof *a);
+            free(all);
+            break;
+        }
         for (int l = 0; l < lines; l++) {
             float *p = a + (size_t)l * next;
-            for (int i = 0; i < len; i++)
+            if (!pass && !wrap && w > 2 * r) {
+                /* the same along a row, where nothing lies beyond its ends */
+                float *restrict s = t;
+                size_t from = (size_t)r * n, to = (size_t)(w - r) * n;
+                for (size_t x = from; x < to; x++)
+                    s[x] = p[x] * k[0];
+                for (int j = 1; j <= r; j++) {
+                    const float *lo = p - j * n, *hi = p + j * n;
+                    for (size_t x = from; x < to; x++)
+                        s[x] += k[j] * (lo[x] + hi[x]);
+                }
+            }
+            for (int i = 0; i < len; i++) {
+                if (!pass && !wrap && w > 2 * r && i == r)
+                    i = w - r;
                 for (int c = 0; c < n; c++) {
                     float s = p[i * step + c] * k[0];
                     for (int j = 1; j <= r; j++) {
@@ -108,6 +148,7 @@ static void blur(float *a, int w, int h, int n, float sigma, bool wrap)
                     }
                     t[i * n + c] = s;
                 }
+            }
             for (int i = 0; i < len; i++)
                 memcpy(p + i * step, t + i * n, (size_t)n * sizeof *t);
         }
@@ -438,6 +479,8 @@ static bool draw_part(Pic *p)
     for (int y = 0; y < r.h; y++)
         memcpy(q.px + (size_t)y * r.w, p->px + (size_t)(r.y + y) * w + r.x, (size_t)r.w * 4);
     bool ok = draw_big(&q);
+    if (ok)
+        calm(&q);       /* its blur reaches less far than the room around the tiles */
     for (int i = 0; ok && i < W * h * 2; i++)
         p->hd[i] = p->px[i / W / 2 * w + i % W / 2];
     for (int y = 0; ok && y < r.h * 2; y++)
@@ -571,8 +614,14 @@ static SDL_AtomicInt ground_done;
 static int SDLCALL work(void *arg)
 {
     (void)arg;
-    SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_LOW);
+    static bool opened;
+    SDL_LockMutex(opening);
+    if (!opened)
+        opened = true, kept_open();
+    SDL_UnlockMutex(opening);
     for (;;) {
+        /* on the small cores, if there are any, as the game needs a fast one: but not while a view is waited for */
+        pthread_set_qos_class_self_np(SDL_GetAtomicInt(&hurry) ? QOS_CLASS_USER_INITIATED : QOS_CLASS_UTILITY, 0);
         SDL_LockMutex(lock);
         while (!waiting)
             SDL_WaitCondition(wake, lock);
@@ -595,7 +644,8 @@ static int SDLCALL work(void *arg)
         find_lights(p);
         bool drawn = p->part.w ? draw_part(p) : draw_kept(p);
         if (drawn) {
-            calm(p);
+            if (!p->part.w)
+                calm(p);
             if (p->pub.kind == SPRITE_SETTLER || p->pub.kind == SPRITE_ANIMAL)
                 figure(p);
             sulfur_sign(p);
@@ -617,9 +667,9 @@ static bool sharp_on(void)
     if (!state) {
         state = sharp_net_open() ? 1 : -1;
         if (state > 0) {
-            kept_open();
             lock = SDL_CreateMutex();
             busy = SDL_CreateMutex();
+            opening = SDL_CreateMutex();
             wake = SDL_CreateCondition();
             for (int i = 0; i < WORKERS; i++) {
                 SDL_Thread *t = SDL_CreateThread(work, "sharp pixels", NULL);
@@ -638,11 +688,10 @@ static bool sharp_on(void)
 bool sharp_ready(void) { return sharp_on(); }
 
 static int lacks;
-static bool hurry;
 
 int sharp_lacking(bool many)
 {
-    hurry = many;
+    SDL_SetAtomicInt(&hurry, many);
     return state > 0 ? lacks : 0;
 }
 
@@ -688,12 +737,17 @@ static void forget(Pic *p)
 #define TILES_WIDE (PAGE / 2 / TILE_SIDE)
 #define TILES_HIGH 128
 #define TILES (TILES_WIDE * TILES_HIGH)
+#define ROUGH_TILES 3072        /* the first places: what is seen once must not push out what comes again */
 #define JOBS 48                 /* pictures of houses at work waiting at the same time */
 typedef struct Tile {
     struct Tile *next;
     uint64_t key, wanted;       /* the frame it was drawn in last */
     uint64_t ordered;           /* the frame its sharp picture was asked for in, or 0 */
     int slot;                   /* -1 until it is there */
+    uint64_t born;              /* when it was first seen, in ms */
+    int frames;                 /* it was drawn in */
+    bool often;                 /* it came back */
+    bool green;                 /* made without snow, as winter was far */
     int w, h;
     bool rough;                 /* what moves in it is the game's own still */
     struct Tile *made;          /* rough ones on their way to the card */
@@ -701,9 +755,31 @@ typedef struct Tile {
 } Tile;
 static Tile *tiles[BUCKETS], *in_slot[TILES];
 static GpuTex *tiles_hd, *tiles_snow;
-static int next_slot;
+static int next_slot[2] = {ROUGH_TILES, 0};
 static Tile *made;
 static uint64_t written, slot_written[TILES];   /* the tiles that came so far; the last one in each place */
+
+static bool tile_ready(const Tile *t) { return t->slot >= 0 && !t->rough && !(t->green && SDL_GetAtomicInt(&snows)); }
+
+void sharp_snow(bool near)
+{
+    SDL_SetAtomicInt(&snows, near);
+}
+
+/* Someone who walks past a house, and the smoke of a forge, look different in every tick, and each look would cost a
+ * sharp picture that comes too late: three cores were busy with those for as long as a village was in view. Such
+ * looks get so many a second, more of them if they came back; what stays is always made. */
+typedef struct { float a_second, most, left; uint64_t at; } Firsts;
+
+static bool may_first(Firsts *f)
+{
+    uint64_t now = SDL_GetTicks();
+    f->left = SDL_min(f->most, f->left + (float)(now - f->at) * f->a_second / 1000), f->at = now;
+    if (f->left < 1)
+        return false;
+    f->left--;
+    return true;
+}
 
 static Tile *tile_of(uint64_t key)
 {
@@ -724,15 +800,18 @@ static void drop_tile(Tile *t)
 }
 
 /* round and round, but past what was in view a moment ago */
-static void take_slot(Tile *t)
+static void take_slot(Tile *t, bool rough)
 {
-    for (int k = 0; k < TILES / 2 && in_slot[next_slot] && in_slot[next_slot]->wanted + 60 > frame; k++)
-        next_slot = (next_slot + 1) % TILES;
-    t->slot = next_slot;
-    slot_written[t->slot] = ++written;
-    next_slot = (next_slot + 1) % TILES;
-    if (in_slot[t->slot])
-        drop_tile(in_slot[t->slot]);
+    int from = rough ? 0 : ROUGH_TILES, n = rough ? ROUGH_TILES : TILES - ROUGH_TILES, at = next_slot[rough];
+    for (int k = 0; k < n / 2 && in_slot[at] && in_slot[at]->wanted + 60 > frame; k++)
+        at = from + (at - from + 1) % n;
+    next_slot[rough] = from + (at - from + 1) % n;
+    if (t->slot >= 0)
+        in_slot[t->slot] = NULL;
+    t->slot = at;
+    slot_written[at] = ++written;
+    if (in_slot[at])
+        drop_tile(in_slot[at]);
     in_slot[t->slot] = t;
 }
 
@@ -858,7 +937,7 @@ static void put_rough(void)
         made = t->made;
         if (t->slot < 0) {
             tiles_page();
-            take_slot(t);
+            take_slot(t, true);
             t->rough = true;
             for (int k = 0; k < 2; k++)
                 gpu_tex_upload(k ? tiles_snow : tiles_hd, t->px + (size_t)k * t->w * t->h * 4, t->slot % TILES_WIDE * TILE_SIDE * 2, t->slot / TILES_WIDE * TILE_SIDE * 2, t->w * 2, t->h * 2);
@@ -971,11 +1050,11 @@ static size_t put_tiles(Pic *p)
             continue;
         int x = i % cols * TILE_SIDE, y = i / cols * TILE_SIDE, tw = SDL_min(TILE_SIDE, w - x), th = SDL_min(TILE_SIDE, h - y);
         Tile *t = tile_of(tile_key(b, i, p->px + (size_t)y * w + x, w, tw, th));
-        if (!t || (t->slot >= 0 && !t->rough) || x + tw > p->part.x + p->part.w || y + th > p->part.y + p->part.h || x < p->part.x || y < p->part.y)
+        if (!t || tile_ready(t) || x + tw > p->part.x + p->part.w || y + th > p->part.y + p->part.h || x < p->part.x || y < p->part.y)
             continue;
-        if (t->slot < 0)
-            take_slot(t);
-        t->rough = false;
+        if (t->slot < 0 || t->rough)
+            take_slot(t, false);
+        t->rough = false, t->green = p->green;
         for (int k = 0; k < 2; k++) {
             const uint32_t *from = k && p->snow ? p->snow : p->hd;
             for (int j = 0; j < th * 2; j++)
@@ -1211,10 +1290,12 @@ static void know_sails(Pic *p, const float *e)
 /* The others of its kind have snow on a wheel that turns, too: as they came by it would lie there again. */
 static void tell_mates(const Pic *b)
 {
-    int bw = b->pub.w;
+    int bw = b->pub.w, all = 0;
+    for (int i = 0; b->moves && i < bw * b->pub.h; i++)
+        all += b->moves[i];
     for (Pic *p = houses; p; p = p->next_house) {
         int w = p->pub.w, off, new_ones = 0;
-        if (!b->moves || p->old || !shared(p, b, &off))
+        if (all * 50 <= w * p->pub.h || p->old || !shared(p, b, &off))
             continue;
         for (int y = 0; y < SDL_min(p->pub.h, b->pub.h); y++)
             for (int x = SDL_max(off, 0); x < SDL_min(w, bw + off); x++)
@@ -1226,12 +1307,14 @@ static void tell_mates(const Pic *b)
 static void learn_moves(Pic *p)
 {
     outline(p);
-    int w = p->pub.w, h = p->pub.h, cols = (w + TILE_SIDE - 1) / TILE_SIDE;
+    int w = p->pub.w, h = p->pub.h, cols = (w + TILE_SIDE - 1) / TILE_SIDE, mates = 0;
     for (Pic *b = houses; b; b = b->next_house) {
         int bw = b->pub.w, off;
-        b->mate = shared(p, b, &off) > 0;
+        /* the newest know what the older ones knew */
+        b->mate = mates < 8 && shared(p, b, &off) > 0;
         if (!b->mate)
             continue;
+        mates++;
         same_snow(p, b, off);
         if (!p->pub.shade)
             p->pub.shade = b->pub.shade ? b->pub.shade : &b->pub, p->pub.shade_off = off + (b->pub.shade ? b->pub.shade_off : 0);
@@ -1302,13 +1385,18 @@ static const uint32_t *tiles_for(Pic *b, const uint32_t *px, int stride, const u
         if (!t) {
             if (!(t = calloc(1, sizeof *t)))
                 fatal("out of memory for a tile");
-            t->key = key, t->slot = -1, t->w = tw, t->h = th;
+            t->key = key, t->slot = -1, t->w = tw, t->h = th, t->born = SDL_GetTicks();
             t->next = tiles[key % BUCKETS];
             tiles[key % BUCKETS] = t;
             make_rough(t, b, part, stride, x, y, tw, th);
         }
+        t->often |= (t->wanted && t->wanted + 2 < frame) ;
+        bool stays = ++t->frames > 8 && t->born + 250 < SDL_GetTicks();
         grid[i] = t->slot >= 0 ? 2 + (uint32_t)t->slot : 1, t->wanted = frame;
-        if ((t->slot >= 0 && !t->rough) || jobs >= JOBS || (t->ordered && t->ordered + 600 > frame))
+        if (tile_ready(t) || jobs >= JOBS || (t->ordered && t->ordered + 600 > frame))
+            continue;
+        static Firsts firsts = {.a_second = 12, .most = 24}, again = {.a_second = 40, .most = 120};
+        if (!stays && !may_first(t->often ? &again : &firsts))
             continue;
         t->ordered = frame;
         missing = true;
@@ -1348,6 +1436,26 @@ static uint64_t hash_at(const SharpSheet *s, int x, int y, int w, int h, int kin
     return known[i].hash;
 }
 
+/* A house whose picture is larger for a moment, as someone steps out: not worth one of its own unless it comes back
+ * or stays. gpu.c shows the last one so long. */
+static bool passing(uint64_t hash, int species, int w, int h)
+{
+    static struct { uint64_t hash, frame, born; int frames; bool often; } looks[1024];
+    static Firsts firsts = {.a_second = 2, .most = 8};
+    bool like = false;
+    for (Pic *b = houses; b && !like; b = b->next_house)
+        like = b->species == species && b->pub.hd && b->last + 120 > frame && abs(b->pub.w - w) < 40 && abs(b->pub.h - h) < 40;
+    if (!like)
+        return false;
+    uint64_t i = hash % SDL_arraysize(looks), now = SDL_GetTicks();
+    if (looks[i].hash != hash)
+        looks[i].hash = hash, looks[i].born = now, looks[i].frames = 0, looks[i].often = may_first(&firsts);
+    else
+        looks[i].often |= looks[i].frame + 2 < frame || (++looks[i].frames > 8 && looks[i].born + 250 < now);
+    looks[i].frame = frame;
+    return !looks[i].often;
+}
+
 static void seen(Pic *p)
 {
     p->last = frame;
@@ -1375,6 +1483,8 @@ const SharpPic *sharp_pic(SharpSheet *s, int x0, int y0, int x1, int y1, int kin
         v += !v;                /* 0 is for the pictures that only bring tiles */
         for (p = buckets[v % BUCKETS]; p && (p->hash != v || p->old || p->pub.w != w || p->pub.h != h); p = p->next)
             ;
+        if (!p && kind == SPRITE_BUILDING && passing(v, species, w, h))
+            return NULL;
         if (!p) {
             p = order(px, s->w, w, h, kind, species, v, kind == SPRITE_BUILDING && species == WINDMILL && sails ? roof_of(px, s->w, w, h, sails) : NULL);
             if (kind == SPRITE_BUILDING) {
@@ -1425,7 +1535,8 @@ bool sharp_still(const SharpPic *pic, uint64_t key, const uint32_t *grid, uint64
         if (grid[i] > 1) {
             if (slot_written[grid[i] - 2] > since)
                 return false;
-            in_slot[grid[i] - 2]->wanted = frame;
+            if (in_slot[grid[i] - 2])       /* else its sharp one has another place, and this one's picture is still there */
+                in_slot[grid[i] - 2]->wanted = frame;
         }
     for (Pic *p = buckets[key % BUCKETS]; p; p = p->next)
         if (&p->pub == pic && p->hash == key && p->pub.hd) {
@@ -1458,7 +1569,7 @@ void sharp_frame(void)
     for (Pic *p = state > 0 && jobs ? buckets[0] : NULL; p; p = p->next)
         if ((p->base || p->orphan) && !p->failed && SDL_GetAtomicInt(&p->done))
             p->failed = true, p->queue = finished, finished = p;
-    for (size_t sent = 0; finished && sent < FRAME_BYTES * (hurry ? 4 : 1);) {
+    for (size_t sent = 0; finished && sent < FRAME_BYTES * (SDL_GetAtomicInt(&hurry) ? 4 : 1);) {
         Pic *p = finished;
         finished = p->queue;
         sent += put(p);
@@ -1474,6 +1585,7 @@ bool sharp_ground_changed(void)
 }
 
 #else
+void sharp_snow(bool near) { (void)near; }
 int sharp_lacking(bool many) { (void)many; return 0; }
 void sharp_upload(SharpSheet **at, const uint32_t *rgba, int tw, int th, int x, int y, int w, int h)
 {

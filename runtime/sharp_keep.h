@@ -8,8 +8,8 @@
 #include <unistd.h>
 
 #define KEPT_MAGIC 0x31504b5334ull      /* another number for another network or another draw_big */
-#define KEPT_LARGEST (1ll << 30)        /* begun anew when it is larger at the start */
-#define KEPT_SLOTS (1u << 18)
+#define KEPT_LARGEST (3ll << 30)        /* begun anew when it is larger at the start */
+#define KEPT_SLOTS (1u << 19)
 
 typedef struct { uint64_t key; uint32_t packed, raw; } KeptHead;
 static struct { uint64_t key; int64_t at; uint32_t packed, raw; } *kept;
@@ -34,6 +34,7 @@ static void kept_note(uint64_t key, int64_t at, uint32_t packed, uint32_t raw)
     kept[i].key = key, kept[i].at = at, kept[i].packed = packed, kept[i].raw = raw;
 }
 
+/* a large one takes seconds, so the threads do it, from the menu on (work) */
 static void kept_open(void)
 {
     char path[1200];

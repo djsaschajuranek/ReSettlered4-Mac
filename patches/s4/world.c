@@ -593,6 +593,7 @@ static void set_time(void)
     if (!patch_on(P_SEASONS))
         s = 1.5f;
     hour = d, today = (uint32_t)days;
+    sharp_snow(s > 2.55f);
     /* a quarter of the day is dark: evening from 0.66, night to 0.96 */
     night = ramp(d, 0.69f, 0.78f) * (1 - ramp(d, 0.94f, 1.0f));
     dusk = ramp(d, 0.62f, 0.70f) * (1 - ramp(d, 0.73f, 0.78f)) + ramp(d, 0.94f, 0.98f) + (1 - ramp(d, 0.0f, 0.06f));

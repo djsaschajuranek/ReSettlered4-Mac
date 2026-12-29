@@ -397,6 +397,13 @@ switch it differently.
 - `world_sprite`, `world_sharp` and `world_house` are one source compiled three
   times. As one program every pixel paid for the 37 texture reads only coarse
   pictures need.
+- Workers, smoke and flags change the picture of a house in every tick. Only the
+  changed tiles are made anew, without snow while winter is far, and only so
+  many a second (`Firsts` in `sharp.c`): before that, a village in view kept
+  three cores busy for good. The threads run at a low class, so on the small
+  cores where there are any, except while a view is waited for.
+- `sharp.cache` in the user folder keeps the network's pictures, up to 3 GB. A
+  larger one is begun anew at the next start.
 - All of it takes about 2.5 GB of memory, against 1.1 GB without it, most of
   it on the card and for the network.
 - The game is never more than three frames ahead of the card (`gpu_flush`):

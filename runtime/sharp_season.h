@@ -760,6 +760,12 @@ static void winter_picture(Pic *p)
         put_lights(p, NULL);
         return;
     }
+    if (p->part.w && !SDL_GetAtomicInt(&snows)) {
+        /* for a few tiles of a house: they are made again when winter comes near */
+        p->green = true;
+        put_lights(p, NULL);
+        return;
+    }
     p->snow = malloc((size_t)W * H * 4);
     if (!p->snow)
         fatal("out of memory for a picture");
