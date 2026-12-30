@@ -59,9 +59,11 @@ static void close_sounds(float day)
         clip(CLIP_FIRE, near * 24 * SDL_min(fires_near, 1), 0);
 }
 
+static uint64_t thunder;                /* when the last flash will be heard */
+
 static void nature_sounds(float bolt)
 {
-    static uint64_t bird, cricket, thunder, owl;
+    static uint64_t bird, cricket, owl;
     uint32_t sounds = RD(SOUND_MANAGER);
     float spring = world.v[2][0], autumn = world.v[2][1], winter = world.v[2][2], snow = world.v[3][1], storm = world.v[4][1];
     float summer = SDL_max(0, 1 - spring - autumn - winter), side = SDL_randf() * 2 - 1;

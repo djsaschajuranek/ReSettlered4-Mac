@@ -89,6 +89,14 @@ static void vfs_paths(char *dir)
     size_t n = vfs_find(GUEST_ROOT "\\Save\\*.dat", &names, found, sizeof found);
     check(n == 1 && !strcmp(names[0], "Gr\xfc\xdf" "e.dat"), "VFS lists it under the game's name");
     check(path && !remove(host), "VFS file removed");
+#ifdef __APPLE__
+    snprintf(host, sizeof host, "%s/Save/Gru\xcc\x88\xc3\x9f" "e.dat", dir);
+    f = fopen(host, "wb");
+    n = f && !fclose(f) ? vfs_find(GUEST_ROOT "\\Save\\*.dat", &names, found, sizeof found) : 0;
+    check(n == 1 && !strcmp(names[0], "Gr\xfc\xdf" "e.dat") && vfs_lookup(guest, host, sizeof host),
+          "VFS finds a name with its accent apart");
+    remove(host);
+#endif // __APPLE__
 }
 
 int main(int argc, char **argv)

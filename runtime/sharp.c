@@ -653,8 +653,9 @@ static int SDLCALL work(void *arg)
                 shaded_timber(p);
             winter_picture(p);
         }
+        bool ground = p->pub.kind == SPRITE_GROUND;     /* once it is done the game may free it */
         SDL_SetAtomicInt(&p->done, 1);
-        if (p->pub.kind == SPRITE_GROUND)
+        if (ground)
             SDL_SetAtomicInt(&ground_done, 1);
     }
     return 0;
@@ -958,9 +959,19 @@ static bool tile_differs(const uint32_t *a, int wa, const uint32_t *b, int wb, i
 static uint64_t tile_key(const Pic *b, int n, const uint32_t *px, int stride, int w, int h)
 {
     uint64_t v = b->hash ^ (uint64_t)(n + 1) * 0xd6e8feb86659fd93u ^ (uint64_t)(b->back != NULL) << 61;
-    for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++)
-            v = (v ^ px[(size_t)y * stride + x]) * 0x9e3779b97f4a7c15u, v ^= v >> 29;
+    /* two pixels a step in four chains, which the processor works on side by side */
+    uint64_t c[4] = {v, v + 1, v + 2, v + 3}, two;
+    for (int y = 0; y < h; y++) {
+        const uint32_t *row = px + (size_t)y * stride;
+        int x = 0;
+        for (; x + 8 <= w; x += 8)
+            for (int k = 0; k < 4; k++)
+                memcpy(&two, row + x + 2 * k, 8), c[k] = (c[k] ^ two) * 0x9e3779b97f4a7c15u, c[k] ^= c[k] >> 29;
+        for (; x < w; x++)
+            c[0] = (c[0] ^ row[x]) * 0x9e3779b97f4a7c15u, c[0] ^= c[0] >> 29;
+    }
+    for (int k = 0; k < 4; k++)
+        v = (v ^ c[k]) * 0x9e3779b97f4a7c15u, v ^= v >> 29;
     return v;
 }
 

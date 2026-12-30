@@ -89,10 +89,24 @@ bool host_thread(void *(*fn)(void *), uint64_t stack_size)
     return pthread_create(&th, &attr, fn, NULL) == 0;
 }
 
-/* Coroutines are ucontext contexts with mmap'd stacks (deprecated on
- * macOS, but still working there). */
+/* Coroutines are ucontext contexts with mmap'd stacks. Not on phones and Apple Silicon: there the switch
+ * is s4r_switch. macOS 27's swapcontext, deprecated, once came back with its registers empty. */
+#if defined(__ANDROID__) || (defined(__APPLE__) && defined(__aarch64__))
+#define OWN_SWITCH
+#endif
+#if defined(OWN_SWITCH) && !defined(__ANDROID__)
+__asm__(
+    ".text\n.private_extern _s4r_switch\n.globl _s4r_switch\n.p2align 2\n_s4r_switch:\n"
+    "stp d8, d9, [sp, #-160]!\n stp d10, d11, [sp, #16]\n stp d12, d13, [sp, #32]\n stp d14, d15, [sp, #48]\n"
+    "stp x19, x20, [sp, #64]\n stp x21, x22, [sp, #80]\n stp x23, x24, [sp, #96]\n stp x25, x26, [sp, #112]\n"
+    "stp x27, x28, [sp, #128]\n stp x29, x30, [sp, #144]\n mov x2, sp\n str x2, [x0]\n mov sp, x1\n"
+    "ldp x29, x30, [sp, #144]\n ldp x27, x28, [sp, #128]\n ldp x25, x26, [sp, #112]\n ldp x23, x24, [sp, #96]\n"
+    "ldp x21, x22, [sp, #80]\n ldp x19, x20, [sp, #64]\n ldp d14, d15, [sp, #48]\n ldp d12, d13, [sp, #32]\n"
+    "ldp d10, d11, [sp, #16]\n ldp d8, d9, [sp], #160\n ret\n");
+#endif
+
 struct HostCoro {
-#if defined(__ANDROID__)
+#ifdef OWN_SWITCH
     void *sp;
 #else
     ucontext_t ctx;
@@ -133,8 +147,8 @@ HostCoro *host_coro_new(void (*fn)(void *), void *arg, uint64_t stack_size)
     c->arg = arg;
     c->stack = stack;
     c->stack_size = stack_size;
-#if defined(__ANDROID__)
-    /* Mobile ARM64 uses s4r_switch. Match the saved frame in android/app/switch.S. */
+#ifdef OWN_SWITCH
+    /* Match the saved frame in android/app/switch.S. */
     uintptr_t *top = (uintptr_t *)((char *)stack + stack_size);
 #ifdef __aarch64__
     c->sp = top - 20;
@@ -157,7 +171,7 @@ void host_coro_switch(HostCoro *to)
 {
     HostCoro *from = coro_current;
     coro_current = to;
-#if defined(__ANDROID__)
+#ifdef OWN_SWITCH
     extern void s4r_switch(void **save, void *next);
     s4r_switch(&from->sp, to->sp);
 #else

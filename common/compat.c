@@ -334,6 +334,98 @@ size_t s4r_guest_to_host(const char *in, char *out, size_t n) { return convert(1
 
 size_t s4r_host_to_guest(const char *in, char *out, size_t n) { return convert(CP_UTF8, 1252, in, out, n); }
 
+#elif defined(__APPLE__) /* a Mac's disk takes no name that is not UTF-8: a save "K\xf6ln" could not be written */
+
+/* 0x80 to 0x9f of the Western code page; 0 where it has nothing */
+static const unsigned short high[32] = {
+    0x20ac, 0, 0x201a, 0x192, 0x201e, 0x2026, 0x2020, 0x2021, 0x2c6, 0x2030, 0x160, 0x2039, 0x152, 0, 0x17d, 0,
+    0, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x2dc, 0x2122, 0x161, 0x203a, 0x153, 0, 0x17e, 0x178};
+
+size_t s4r_guest_to_host(const char *in, char *out, size_t n)
+{
+    size_t o = 0;
+    if (!in || !out)
+        return (size_t)-1;
+    for (; *in; in++) {
+        unsigned c = (unsigned char)*in;
+        if (c >= 0x80 && c < 0xa0 && !(c = high[c - 0x80]))
+            return (size_t)-1;
+        if (o + 4 > n)
+            return (size_t)-1;
+        if (c < 0x80) {
+            out[o++] = (char)c;
+        } else if (c < 0x800) {
+            out[o++] = (char)(0xc0 | c >> 6);
+            out[o++] = (char)(0x80 | (c & 0x3f));
+        } else {
+            out[o++] = (char)(0xe0 | c >> 12);
+            out[o++] = (char)(0x80 | (c >> 6 & 0x3f));
+            out[o++] = (char)(0x80 | (c & 0x3f));
+        }
+    }
+    if (o >= n)
+        return (size_t)-1;
+    out[o] = 0;
+    return o;
+}
+
+/* accents that some disks and archives keep apart from their letter: the letters, and what they make */
+static const struct { unsigned short mark; const char *letters, *whole; } accents[] = {
+    {0x300, "AEIOUaeiou", "\xc0\xc8\xcc\xd2\xd9\xe0\xe8\xec\xf2\xf9"},
+    {0x301, "AEIOUYaeiouy", "\xc1\xc9\xcd\xd3\xda\xdd\xe1\xe9\xed\xf3\xfa\xfd"},
+    {0x302, "AEIOUaeiou", "\xc2\xca\xce\xd4\xdb\xe2\xea\xee\xf4\xfb"},
+    {0x303, "ANOano", "\xc3\xd1\xd5\xe3\xf1\xf5"},
+    {0x308, "AEIOUaeiouy", "\xc4\xcb\xcf\xd6\xdc\xe4\xeb\xef\xf6\xfc\xff"},
+    {0x30a, "Aa", "\xc5\xe5"},
+    {0x30c, "SZsz", "\x8a\x8e\x9a\x9e"},
+    {0x327, "Cc", "\xc7\xe7"},
+};
+
+size_t s4r_host_to_guest(const char *in, char *out, size_t n)
+{
+    size_t o = 0;
+    if (!in || !out)
+        return (size_t)-1;
+    while (*in) {
+        unsigned c = (unsigned char)*in++;
+        if (c >= 0x80) {
+            int more = c >= 0xc2 && c < 0xe0 ? 1 : c >= 0xe0 && c < 0xf0 ? 2 : 0;
+            if (!more)
+                return (size_t)-1;
+            c &= more == 1 ? 0x1f : 0x0f;
+            for (; more; more--, in++) {
+                if (((unsigned char)*in & 0xc0) != 0x80)
+                    return (size_t)-1;
+                c = c << 6 | ((unsigned char)*in & 0x3f);
+            }
+            if (c >= 0x300 && c < 0x370) {
+                const char *at = NULL;
+                for (size_t i = 0; o && !at && i < sizeof accents / sizeof *accents; i++)
+                    if (accents[i].mark == c && (at = strchr(accents[i].letters, out[o - 1])))
+                        out[o - 1] = accents[i].whole[at - accents[i].letters];
+                if (!at)
+                    return (size_t)-1;
+                continue;
+            }
+            if (c < 0xa0 || c > 0xff) {
+                unsigned i = 0;
+                while (i < 32 && high[i] != c)
+                    i++;
+                if (i == 32)
+                    return (size_t)-1;
+                c = 0x80 + i;
+            }
+        }
+        if (o + 1 >= n)
+            return (size_t)-1;
+        out[o++] = (char)c;
+    }
+    if (o >= n)
+        return (size_t)-1;
+    out[o] = 0;
+    return o;
+}
+
 #else /* the other systems open the game's bytes as they are */
 
 size_t s4r_guest_to_host(const char *in, char *out, size_t n)

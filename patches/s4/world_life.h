@@ -340,7 +340,7 @@ static void beside_others(float *x, float *y)
             const uint32_t at = cell_at(c, r), id = RW(RD(MAP_LAYER_UPPER) + at * 2), o = id ? RD(MAP_OBJECTS + id * 4) : 0;
             if (!o || RD(o) != VT_SETTLER)
                 continue;
-            const float sx = ((float)c - (float)r / 2) * 24, sy = (float)r * 12 - (float)RB(RD(MAP_CELLS) + at * 4) * lift;
+            const float sx = ((float)c - (float)r / 2) * 24, sy = (float)r * 12 + (float)RB(RD(MAP_CELLS) + at * 4) * lift;
             const float dx = *x - sx, dy = (*y - sy) * 2, far = sqrtf(dx * dx + dy * dy);
             if (far < 20)
                 *x = sx + (far < 1 ? 20 : dx / far * 20), *y = sy + (far < 1 ? 0 : dy / far * 10);
@@ -548,7 +548,7 @@ static void birds(void)
         if (!flocks[i].on) {
             if (age < 0 || night > 0.4f || rain > 0.3f)
                 continue;
-            uint32_t s = (uint32_t)(t * 10);
+            uint32_t s = (uint32_t)(t * 10) + (uint32_t)i * 7919;
             float left = -world.v[1][0] / z, top = -world.v[1][1] / z, w = world.v[1][2] / z, h = world.v[1][3] / z;
             bool back = hash1(s, 1) < 0.5f;
             flocks[i].on = true, flocks[i].born = t, flocks[i].n = 3 + (int)(hash1(s, 2) * 5), flocks[i].fowl = water_at(left + w / 2, top + h / 2, 0) == WATER_SEA ? GULL : DUCK;
@@ -641,32 +641,33 @@ static bool desert(float x, float y)
 
 /* Now and then on a dry night one or two ghosts rise in the desert, where the bones lie. They stand and stare, glide on
  * a little without a sound, stand again, and fade. */
+static struct { float x, y, dx, dy, born, next; int n; } ghost;
+
 static void ghosts(void)
 {
-    static struct { float x, y, dx, dy, born, next; int n; } h;
     const float RISE = 3, REST = 9, GLIDE = 13, ALL = RISE + REST + GLIDE + REST + RISE;
     float t = world.v[0][0], z = world.v[0][1], alpha = ramp(night, 0.5f, 0.85f) * (1 - ramp(rain, 0.1f, 0.4f));
-    if (t < h.next - 120 || t < h.born - 1)      /* the clock began again */
-        h.n = 0, h.next = t + 5;
-    if (h.n && t > h.born + ALL + 4)
-        h.n = 0, h.next = t + 14 + 32 * SDL_randf();
+    if (t < ghost.next - 120 || t < ghost.born - 1)      /* the clock began again */
+        ghost.n = 0, ghost.born = t, ghost.next = t + 5;
+    if (ghost.n && t > ghost.born + ALL + 4)
+        ghost.n = 0, ghost.next = t + 14 + 32 * SDL_randf();
     if (alpha < 0.05f || z < 0.55f)
         return;
-    for (int k = 0; k < 6 && !h.n && t > h.next; k++) {
+    for (int k = 0; k < 6 && !ghost.n && t > ghost.next; k++) {
         float x = (world.v[1][2] * (0.1f + 0.8f * SDL_randf()) - world.v[1][0]) / z, y = (world.v[1][3] * (0.1f + 0.8f * SDL_randf()) - world.v[1][1]) / z;
         float turn = 6.2832f * SDL_randf(), dx = 130 * cosf(turn), dy = 55 * sinf(turn);
         bool free_ = fabsf(dx) > 45;
         for (int i = 0; i <= 8 && free_; i++)
             free_ = desert(x + dx * (float)i / 8, y + dy * (float)i / 8);
         if (free_)
-            h.x = x, h.y = y, h.dx = dx, h.dy = dy, h.born = t, h.n = SDL_randf() < 0.45f ? 2 : 1;
+            ghost.x = x, ghost.y = y, ghost.dx = dx, ghost.dy = dy, ghost.born = t, ghost.n = SDL_randf() < 0.45f ? 2 : 1;
     }
-    for (int k = 0; k < h.n; k++) {
-        float age = t - h.born - 3.5f * (float)k, on = SDL_min(ramp(age, 0, RISE), 1 - ramp(age, ALL - RISE, ALL)) * alpha;
+    for (int k = 0; k < ghost.n; k++) {
+        float age = t - ghost.born - 3.5f * (float)k, on = SDL_min(ramp(age, 0, RISE), 1 - ramp(age, ALL - RISE, ALL)) * alpha;
         float e = still((age - RISE - REST) / GLIDE), up = 6 * (1 - ramp(age, 0, RISE));
-        float x = h.x + h.dx * e + (k ? 34 : 0), y = h.y + h.dy * e + (float)k * 11, hover = 7 + 2.2f * sinf(age * 1.1f + (float)k) - up;
+        float x = ghost.x + ghost.dx * e + (k ? 34 : 0), y = ghost.y + ghost.dy * e + (float)k * 11, hover = 7 + 2.2f * sinf(age * 1.1f + (float)k) - up;
         /* where it stands its head turns now and then, slowly enough to be noticed too late */
-        bool left = h.dx < 0;
+        bool left = ghost.dx < 0;
         if (e <= 0 || e >= 1)
             left ^= sinf(age * 0.55f + 2 * (float)k) > 0.35f;
         if (on < 0.03f || !desert(x, y))
@@ -789,6 +790,13 @@ static void swallows(void)
     draw_sized();
 }
 
+/* v within 0 and w. A large multiple of w added instead would leave a float no room for less than some pixels. */
+static float wrapped(float v, float w)
+{
+    v = SDL_fmodf(v, w);
+    return v < 0 ? v + w : v;
+}
+
 /* gusts carry autumn's leaves over the land, in spring a few petals; the pattern repeats with the view's size */
 static void blown_leaves(void)
 {
@@ -803,7 +811,7 @@ static void blown_leaves(void)
         if (c > share)
             continue;
         float x = a * w + t * (62 + 46 * b) + 14 * sinf(t * 1.9f + a * 40), y = b * h + t * (12 + 16 * a) + 16 * sinf(t * 1.3f + b * 50) - 7 * fabsf(sinf(t * 2.7f + a * 30));
-        x = left - 40 + SDL_fmodf(x - left + 100000 * w, w), y = top - 40 + SDL_fmodf(y - top + 100000 * h, h);
+        x = left - 40 + wrapped(x - left, w), y = top - 40 + wrapped(y - top, h);
         if (seen_at(x, y) < 0.6f)
             continue;
         int hue = autumn > 0.2f ? k % 3 : 3 + k % 2, art = ART_GUST + hue * 4 + (int)(t * (4 + 3 * b) + a * 20) % 4;
@@ -1385,6 +1393,7 @@ static void new_game(void)
     memset(homes, 0, sizeof homes);
     memset(fires, 0, sizeof fires);
     memset(flocks, 0, sizeof flocks);
+    memset(&ghost, 0, sizeof ghost);
     memset(&high, 0, sizeof high);
     last_second = UINT32_MAX;
     shore_map = 0;
@@ -1443,7 +1452,7 @@ static void remember(uint32_t tick)
         int x = (int)(gone[i].cell & 0xffff), y = (int)(gone[i].cell >> 16), reach = gone[i].what == 2 ? 22 : 12;
         bool fight = false;
         for (int k = 0; k < nf && !fight; k++)
-            fight = fighters[k] >> 28 != gone[i].player && abs((int)(fighters[k] & 0xfff) - x) < reach &&
+            fight = at_war(fighters[k] >> 28, gone[i].player) && abs((int)(fighters[k] & 0xfff) - x) < reach &&
                     abs((int)(fighters[k] >> 16 & 0xfff) - y) < reach;
         if (!fight)
             continue;

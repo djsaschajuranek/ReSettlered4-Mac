@@ -58,7 +58,7 @@ int s4r_closedir(DIR *dir);
 #endif
 
 /* The game's name below a host path, and back; (size_t)-1 when it does not fit. On
- * Windows the game's names are Windows-1252 and become UTF-8. */
+ * Windows and macOS the game's names are Windows-1252 and become UTF-8. */
 size_t s4r_guest_to_host(const char *in, char *out, size_t n);
 size_t s4r_host_to_guest(const char *in, char *out, size_t n);
 

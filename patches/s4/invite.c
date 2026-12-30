@@ -2,6 +2,7 @@
  * the other computer gets the file and enters the lobby by itself. On a Mac the lobby has a
  * button for it, which opens the code exchange (internet.c). */
 #if defined(S4R_MEET)
+#include <unistd.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,7 +31,7 @@ static bool asked;
 static uint8_t *file;
 static uint32_t file_size, file_at;
 /* guest */
-static bool offered, stored, joined;
+static bool offered, stored, joined, played;
 static uint8_t seat;
 static time_t next_ask;
 
@@ -46,7 +47,7 @@ static bool linked(void)
         return false;
     if (session != peer_link->session) {
         session = peer_link->session;
-        asked = offered = stored = joined = false;
+        asked = offered = stored = joined = played = false;
         next_ask = 0;
         drop_file();
     }
@@ -110,7 +111,8 @@ static bool store(void)
     ok = !fclose(f) && ok;
     char bak[1210];
     snprintf(bak, sizeof bak, "%s.bak", host);
-    if (ok && old && rename(host, bak))
+    /* the first one stays: it is the player's own, later ones came from the host */
+    if (ok && old && access(bak, F_OK) && rename(host, bak))
         ok = false;
     if (!ok || rename(other, host)) {
         remove(other);
@@ -334,6 +336,9 @@ MOD_REPLACE(FN_LAN_FRAME)
     static uint32_t event;
     if (linked()) {
         time_t now = time(NULL);
+        /* back at this screen after a game: the host may have another save */
+        if (played)
+            offered = stored = joined = played = false, next_ask = 0;
         if (!offered && now >= next_ask) {
             uint8_t ask = ASK;
             next_ask = now + 1;
@@ -370,8 +375,10 @@ MOD_REPLACE(FN_LOAD_PLAYERS)
     uint32_t stream = ARG(1);
     MOD_ORIGINAL(FN_LOAD_PLAYERS);
     peace_load(stream);
-    if (linked() && stored && saved_network_game(false))
+    if (linked() && stored && saved_network_game(false)) {
         WD(LOCAL_PLAYER, seat + 1u);
+        played = true;
+    }
 }
 
 static void init(void) { peer_control = control; }

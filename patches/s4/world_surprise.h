@@ -8,6 +8,13 @@ static const float lasts[WONDERS] = {30, 17, 17, 21, 14, 38, 8};
 static struct { int what, last; bool on, heard[4]; float x, y, dir, born; uint32_t id; uint64_t next; } wonder = {.last = -1};
 static float sand_near, feast_near;     /* for the sounds, 0 to 1 */
 
+/* another game: none of the last one goes on in it */
+static void no_wonder(void)
+{
+    wonder.on = false, wonder.next = 0;
+    sand_near = feast_near = 0;
+}
+
 static float in_view(float mx, float my, float *side)
 {
     float dx = to_x(mx) / (float)view_w * 2 - 1, dy = to_y(my) / (float)view_h * 2 - 1;
@@ -345,7 +352,7 @@ static void wonders_among(void)
     float winter = world.v[2][2];
     wonder_clock();
     feast_near = 0;
-    for (int i = 0; i < nbefore; i++) {
+    for (int i = 0; i < nbefore && patch_on(P_VILLAGE); i++) {
         const House *h = &before[i];
         const Home *m = &homes[h->id % HOMES];
         if (!HOUSE(h->type) || m->id != h->id)
@@ -389,7 +396,9 @@ static void sandstorm(float age)
         float a = hash1((uint32_t)k, 201), b = hash1((uint32_t)k, 202), c = hash1((uint32_t)k, 203), fast = 150 + 130 * c;
         float x = wonder.x + SDL_fmodf(a * W + t * fast + 1e4f, W) * dir - W / 2 * dir, y = wonder.y + (b - 0.5f) * H + 9 * sinf(t * 1.7f + 20 * a);
         float edge = 1 - ramp(fabsf(x - wonder.x) / W * 2, 0.75f, 1), here = sandy(x, y) * edge * seen_at(x, y);
-        much += here;
+        /* heard where it is seen */
+        if (to_x(x) > 0 && to_x(x) < (float)view_w && to_y(y) > 0 && to_y(y) < (float)view_h)
+            much += here;
         sized(ART_SAND + k % 3, to_x(x), to_y(y - 10 - 22 * c), dir < 0, 1.9f + 2.3f * c, (0.90f + 0.16f * b) * (0.35f + 0.65f * (1 - night)), SDL_min(0.94f, on * gust * here * (0.85f + 0.45f * a)));
     }
     sand_near = SDL_min(1, much / 60) * on * SDL_min(1, z);

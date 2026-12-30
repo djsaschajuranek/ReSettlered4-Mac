@@ -13,6 +13,7 @@
 void autosave_tick(uint32_t tick);      /* autosave.c */
 void fairai_tick(uint32_t tick);        /* fairai.c */
 void peace_tick(uint32_t tick);         /* peace.c */
+void carriers_tick(void);               /* carriers.c */
 
 static FILE *out;
 #define KEPT (32u << 20)
@@ -133,6 +134,7 @@ MOD_REPLACE(FN_GAME_RUN)
     uint32_t differ = RD(DESYNC_RANDOM) ^ RD(DESYNC_UPDATE);
     if (keeps && differ != parted && written < 2)
         written++, parted = differ, write_kept(tick);
+    carriers_tick();
     fairai_tick(tick);
     peace_tick(tick);
     autosave_tick(tick);

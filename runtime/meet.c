@@ -24,8 +24,9 @@ static void random_bytes(void *p, size_t n);
 
 /* raised when the simulation changes: two such apps would run apart. 2 had no fairai.c, 4 no peace.c,
  * 5 no war inside a team, 6 no conditions for peace and no carriers.c,
- * 7 ended the game when the last enemies made peace, 8 had no warning at a computer player's border */
-#define CODE_PREFIX "S4M9."
+ * 7 ended the game when the last enemies made peace, 8 had no warning at a computer player's border,
+ * 9 let an army search on after peace and dropped what old saves held in piles of more than eight */
+#define CODE_PREFIX "S4MA."
 #define TOKEN 8
 #define MAX_CANDS 12
 #define RING 300                /* 30 seconds of pings */
@@ -114,11 +115,13 @@ static bool private4(const Addr *a)
 
 static void add_cand(Meet *m, const Addr *a)
 {
-    if (!usable(a) || m->ncand == MAX_CANDS)
+    if (!usable(a))
         return;
     for (int i = 0; i < m->ncand; i++)
         if (same_addr(&m->cand[i], a))
             return;
+    if (m->ncand == MAX_CANDS)          /* the oldest goes: a phone or a router may change its address all day */
+        memmove(m->cand, m->cand + 1, (size_t)--m->ncand * sizeof *m->cand);
     m->cand[m->ncand++] = *a;
 }
 

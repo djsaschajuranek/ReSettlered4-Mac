@@ -7,8 +7,10 @@
 
 MOD_REPLACE(FN_NET_WAIT)
 {
-    if (peer_link)
-        WD(NET_KICK_DELAY, 30u * 60 * 1000);
+    static uint32_t own;
+    if (!own)
+        own = RD(NET_KICK_DELAY);
+    WD(NET_KICK_DELAY, peer_link ? 30u * 60 * 1000 : own);
     MOD_ORIGINAL(FN_NET_WAIT);
 }
 

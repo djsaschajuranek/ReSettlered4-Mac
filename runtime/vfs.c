@@ -57,6 +57,14 @@ static bool guest_rel(const char *path, char *rel, size_t n)
     return s4r_guest_to_host(guest, rel, n) != (size_t)-1;
 }
 
+/* The same name to the game, in any case. A disk may keep an accent apart from its letter. */
+static bool same_name(const char *a, const char *b)
+{
+    char x[600], y[600];
+    return !strcasecmp(a, b) || (s4r_host_to_guest(a, x, sizeof x) != (size_t)-1 &&
+                                 s4r_host_to_guest(b, y, sizeof y) != (size_t)-1 && !strcasecmp(x, y));
+}
+
 /* dir/rel with every part matched case-insensitively; parts that do not
  * exist are appended as given. Returns whether the whole path exists. */
 static bool match_path(const char *dir, const char *rel, char *out, size_t n)
@@ -74,7 +82,7 @@ static bool match_path(const char *dir, const char *rel, char *out, size_t n)
             bool found = false;
             if (d) {
                 for (struct dirent *e; (e = readdir(d));)
-                    if (!strcasecmp(e->d_name, p)) {
+                    if (same_name(e->d_name, p)) {
                         size_t l = strlen(out);
                         snprintf(out + l, n - l, "/%s", e->d_name);
                         found = true;

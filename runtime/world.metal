@@ -1142,11 +1142,19 @@ fragment Out world_light(In in [[stage_in]], constant World &w [[buffer(0)]],
     /* less colour in rain and at night */
     c = mix(c, float3(lum(c)), 0.42 * rain * day + 0.35 * night);
     float puddle = 0.0;
-    if (w.wind.w > 0.0 && figure < 0.5 && m.r < 0.47 && max(m.g, m.a) > 0.4) {
-        /* they fill from the middle and dry up the same way; none on bare rock */
-        float deep = puddle_at(a, w.wind.w) * step(winter, 0.3);
+    if (w.wind.w > 0.0 && figure < 0.5 && m.r < 0.47) {
+        /* they fill from the middle and dry up the same way; none on bare rock. Snow soaks most of the rain up:
+         * smaller puddles there, in grey slush, and wet patches without an edge. */
+        bool holds = max(m.g, m.a) > 0.4;
+        float cold = smoothstep(0.0, 0.3, winter), deep = holds ? puddle_at(a, w.wind.w * (1.0 - 0.45 * cold)) : -1.0;
+        float white = cold * smoothstep(0.42, 0.66, min(c.r, min(c.g, c.b)));
+        if (white > 0.0) {
+            float4 n = drift(noise, a * 0.8);
+            float soaked = 0.62 * smoothstep(0.42, 0.62, n.b + 0.25 * (n.g - 0.5)), slush = smoothstep(-0.50, -0.05, deep + 0.30 * (n.g - 0.5));
+            c = mix(c, lum(c) * float3(0.58, 0.60, 0.63), steps(max(soaked, slush) * smoothstep(0.0, 0.35, w.wind.w) * white, 10.0, grain));
+        }
         if (deep > -0.22) {
-            c *= 1.0 - 0.30 * smoothstep(-0.22, 0.0, deep);
+            c *= 1.0 - 0.30 * smoothstep(-0.22, 0.0, deep) * (1.0 - white);
             puddle = steps(smoothstep(0.0, 0.10, deep), 3.0, grain);
             float3 sky = mix(float3(0.44, 0.62, 0.80), float3(0.40, 0.49, 0.58), rain) * (0.70 + 0.45 * smoothstep(0.05, 0.7, deep)) * m.b;
             c = mix(c, sky, puddle * 0.78);

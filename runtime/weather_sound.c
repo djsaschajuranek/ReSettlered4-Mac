@@ -98,6 +98,7 @@ static void mix_owl(float *out, int frames, float dt)
 #define CALLS 4
 static struct { int what; float age, loud, left, right, soft, low, own; } calls[CALLS];
 static float feast_to, feast;
+static uint64_t feast_seen;             /* with the weather off weather_sound is not called */
 
 void wonder_sound(int what, float loud, float side)
 {
@@ -112,7 +113,7 @@ void wonder_sound(int what, float loud, float side)
 void feast_sound(float loud)
 {
     audio_lock();
-    feast_to = loud;
+    feast_to = loud, feast_seen = SDL_GetTicks();
     audio_unlock();
 }
 
@@ -175,7 +176,7 @@ void weather_mix(float *out, int frames)
     mix_steps(out, frames, dt);
     mix_owl(out, frames, dt);
     mix_calls(out, frames, dt);
-    mix_feast(out, frames, dt, want.seen && SDL_GetTicks() < want.seen + 600);
+    mix_feast(out, frames, dt, feast_seen && SDL_GetTicks() < feast_seen + 600);
     /* the menu shows no weather and says nothing: then it dies away */
     bool heard = want.seen && SDL_GetTicks() < want.seen + 600;
     float rain_to = heard ? want.rain : 0, wind_to = heard ? want.wind : 0, volume_to = heard ? want.volume : 0;

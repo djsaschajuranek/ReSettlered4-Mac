@@ -157,9 +157,13 @@ static void apply(void)
     }
 }
 
+void carriers_new_game(void);            /* carriers.c */
+
 MOD_REPLACE(FN_TEAMS_BUILT)
 {
     MOD_ORIGINAL(FN_TEAMS_BUILT);
+    if (!dividing)
+        carriers_new_game();
     if (!(EAX & 0xff) || dividing)
         return;
     memset(terms, 0, sizeof terms);
@@ -422,6 +426,8 @@ MOD_REPLACE(FN_ORDER)
             declare_war(from, to, now);
         else if ((what & 0xff) == PEACE_OFFER)
             offer_peace(from, to, now);
+        else if ((what & 0xff) == PEACE_ACCEPT && peace_offered(to, from))     /* too late, it is no offer of one's own */
+            offer_peace(from, to, now);
         else if ((what & 0xff) == PEACE_REFUSE)
             refuse(from, to);
         else if ((what & 0xff) == PEACE_DEMAND)
@@ -570,6 +576,8 @@ static void start(void)
     uint32_t kind = RD(RD(GAME_SETTINGS_PTR) + GS_KIND);
     /* a mission's script counts on its war */
     running = kind == GS_KIND_NETWORK || (kind == GS_KIND_FREE && settings_get("diplomacy", 1));
+    if (!running)               /* war all the time: no old peace may come back with the switch */
+        memset(terms, 0, sizeof terms);
     rt_log("peace: kind %u, %s, %s", kind, from_save ? "saved" : "new", running ? "on" : "off");
     for (uint32_t p = 1; p < PEACE_PLAYERS; p++)
         for (uint32_t q = 1; q < PEACE_PLAYERS; q++) {

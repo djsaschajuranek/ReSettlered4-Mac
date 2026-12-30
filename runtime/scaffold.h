@@ -478,7 +478,7 @@ static void wood_build(Wood *w, const Side *s, float reach, uint32_t id)
     for (int level = 0; !s->rear && n > 1 && level < 9; level++) {
         int best = 0;
         for (int k = 1; k < n; k++) {
-            int i = (level * 2 + 1 + k * 3) % (n - 1) + 1;
+            int i = (level * 2 + 1 + k * ((n - 1) % 3 ? 3 : 1)) % (n - 1) + 1;      /* every one of them, whatever n */
             bool right = p[i].base < p[i - 1].base;
             if (FLOORS(i) > level && p[i].x - p[i - 1].x > 24 && (!best || (right == (level % 2 == 1) && (p[best].base < p[best - 1].base) != right)))
                 best = i;

@@ -324,6 +324,7 @@ GpuTex *gpu_tex_new_mask(int w, int h);   /* half floats, for gpu_world_grid */
 void gpu_tex_free(GpuTex *t);
 struct SDL_GPUTexture *gpu_tex_handle(GpuTex *t);
 void gpu_tex_upload(GpuTex *t, const uint32_t *rgba, int x, int y, int w, int h);
+void gpu_tex_upload_own(GpuTex *t, uint32_t *rgba, int x, int y, int w, int h);     /* frees rgba when it is done */
 /* D3DTLVERTEX triangle list (32 bytes a vertex); tex NULL draws white */
 void gpu_draw_tl(GpuTex *target, GpuTex *tex, const void *vertices, uint32_t n, const GpuState *st);
 void gpu_fill(GpuTex *target, int x0, int y0, int x1, int y1, uint32_t bgra);

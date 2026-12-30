@@ -264,6 +264,14 @@ MOD_REPLACE(FN_ATTACK_TURN)
     forget_saved(ai, p);
     if (RD(agent + ATTACK_STATE) != 1)
         searching[p] = 0;
+    if (searching[p] && !RD(ENEMIES + p * 4)) {        /* peace with everybody: the army goes home */
+        searching[p] = 0;
+        call(FN_ATTACK_RELEASE, agent, 1, SQUAD_MARCH, 0, 0);
+        call(FN_ATTACK_RESET, agent, 0, 0, 0, 0);
+        rt_log("fair_ai: tick %u player %u has no enemy left", now_tick(), p);
+        MOD_RETURN(8, 0);
+        return;
+    }
     if (!searching[p]) {
         MOD_ORIGINAL(FN_ATTACK_TURN);
         return;

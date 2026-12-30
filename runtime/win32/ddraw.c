@@ -280,10 +280,9 @@ static void upload_part(Surface *s, bool keyed, const uint32_t *table, const int
         for (int x = 0; x < w; x++)
             out[x] = table[row[x]];
     }
-    gpu_tex_upload(s->gpu, rgba, x0, y0, w, h);
     if (has_sheet(s, keyed))
         sharp_upload(gpu_tex_sheet(s->gpu), rgba, s->w, s->h, x0, y0, w, h);
-    free(rgba);
+    gpu_tex_upload_own(s->gpu, rgba, x0, y0, w, h);
 }
 
 /* the surface's pixels as RGBA8 into its texture on the card: all of

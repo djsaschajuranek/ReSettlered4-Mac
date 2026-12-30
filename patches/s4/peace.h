@@ -9,7 +9,7 @@
 #define TICKS_MINUTE 840u
 #define PEACE_OPEN 0xffffffffu  /* until somebody declares war */
 
-typedef enum { PEACE_NONE, PEACE_WAR, PEACE_OFFER, PEACE_OFF, PEACE_SEASON, PEACE_REFUSE, PEACE_DEMAND, PEACE_PAY } PeaceOrder;
+typedef enum { PEACE_NONE, PEACE_WAR, PEACE_OFFER, PEACE_OFF, PEACE_SEASON, PEACE_REFUSE, PEACE_DEMAND, PEACE_PAY, PEACE_ACCEPT } PeaceOrder;
 typedef enum { NEWS_DECLARED, NEWS_WAR, NEWS_OFFER, NEWS_REFUSED, NEWS_PEACE, NEWS_DEMAND, NEWS_PAID, NEWS_UNPAID, NEWS_TRESPASS, NEWS_WITHDRAWN } PeaceNews;
 
 /* a tribute is a good and a number in one value; an order carries it above the player's number */

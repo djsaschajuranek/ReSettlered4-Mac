@@ -1,6 +1,7 @@
 /* modern_display, always on: the rebuilt graphics panel and the size the player chose from the
  * monitor's modes, which GfxEngine's mode 3 becomes (without a choice the monitor's own mode,
  * or 1280x1024 when SDL is not running). */
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -339,9 +340,10 @@ static void read_choice(void)
         w = game_sizes[m][0];
         h = game_sizes[m][1];
     }
+    /* the nearest: a size saved at another screen may be missing at this one */
     chosen = 0;
-    for (int i = 0; i < nsizes; i++)
-        if (sizes[i][0] == w && sizes[i][1] == h)
+    for (int i = 1; i < nsizes; i++)
+        if (abs(sizes[i][0] - w) + abs(sizes[i][1] - h) < abs(sizes[chosen][0] - w) + abs(sizes[chosen][1] - h))
             chosen = i;
     top = chosen > 0 ? chosen - 1 : 0;
     if (top > nsizes - ROWS)

@@ -74,6 +74,9 @@ MOD_REPLACE(FN_LAY_GOODS)
 
 /* Saves from before that rule hold such lists: read aside, where there is room, and dropped. */
 static bool spoilt;
+typedef struct { uint32_t place, good, n; } Over;
+static Over over[512];
+static uint32_t nover;
 
 MOD_REPLACE(FN_PILE_USERS_READ)
 {
@@ -95,8 +98,32 @@ MOD_REPLACE(FN_PILE_FROM_SAVE)
     MOD_ORIGINAL(FN_PILE_FROM_SAVE);
     if (spoilt)
         WB(pile + PILE_TAKEN, 0), WB(pile + PILE_COMING, 0);
-    if (RB(pile + PILE_AMOUNT) > PILE_FULL)
+    if (RB(pile + PILE_AMOUNT) > PILE_FULL) {
+        if (nover < sizeof over / sizeof *over)
+            over[nover++] = (Over){RD(pile + OBJ_PLACE), RB(pile + PILE_GOOD), RB(pile + PILE_AMOUNT) - PILE_FULL};
         WB(pile + PILE_AMOUNT, PILE_FULL);
+    }
+}
+
+/* a game or a save begins (peace.c), its piles are not read yet: nothing of one that was given up */
+void carriers_new_game(void) { nover = 0; }
+
+/* after a tick of the simulation (sync.c): what lay on them too much, beside them */
+void carriers_tick(void)
+{
+    CPU saved = cpu;
+    for (uint32_t i = 0; i < nover; i++)
+        for (uint32_t left = over[i].n, n; left; left -= n) {
+            n = left < PILE_FULL ? left : PILE_FULL;
+            PUSH32(n);
+            PUSH32(over[i].good);
+            PUSH32(over[i].place >> 16);
+            PUSH32(over[i].place & 0xffff);
+            ECX = PILES;
+            guest_call(FN_PILE_LAY);
+            cpu = saved;
+        }
+    nover = 0;
 }
 
 MOD("carriers", 0);

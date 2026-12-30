@@ -146,11 +146,10 @@ static const char *good_name(uint32_t good)
 /* counted twice a second: it goes through all objects */
 static uint32_t my_stock(uint32_t good)
 {
-    static uint32_t of_good, n;
-    static uint64_t since;
-    if (of_good != good || host_time_us() - since > 500000)
-        of_good = good, since = host_time_us(), n = peace_stock(me(), good);
-    return n;
+    static struct { uint64_t since; uint32_t n; } of[256];
+    if (!of[good & 255].since || host_time_us() - of[good & 255].since > 500000)
+        of[good & 255].since = host_time_us(), of[good & 255].n = peace_stock(me(), good);
+    return of[good & 255].n;
 }
 
 static Rgb color_of(uint32_t p)
@@ -210,7 +209,7 @@ static int pushes(Push *out)
         } else if (peace_offered(p, me())) {
             push(out, &n, &x, y, 88, (Push){.order = PEACE_REFUSE, .to = p, .warlike = true, .text = say("Ablehnen", "Refuse")});
             push(out, &n, &x, y, 104, (Push){.act = ASK, .to = p, .text = say("Bedingung ...", "Condition ...")});
-            push(out, &n, &x, y, 88, (Push){.order = PEACE_OFFER, .to = p, .text = say("Annehmen", "Accept")});
+            push(out, &n, &x, y, 88, (Push){.order = PEACE_ACCEPT, .to = p, .text = say("Annehmen", "Accept")});
         } else {
             bool mine = peace_offered(me(), p), asked = peace_demand(me(), p);
             push(out, &n, &x, y, PUSH_W, (Push){.order = PEACE_OFFER, .to = p, .dead = mine || asked,
@@ -397,8 +396,9 @@ static void draw_window(uint32_t back)
     for (uint32_t p = 1; p <= (uint32_t)players(); p++) {
         name_of(p, name[p], sizeof name[p]);
         color[p] = p == me() ? 0 : state_of(p, state[p], sizeof state[p]);
+        Rgb c = color_of(p);        /* the next game's players have others */
         if (listed(p))
-            key = hashed(hashed(key, name[p]), state[p]);
+            key = hashed(hashed(key ^ ((uint32_t)c.r << 16 | (uint32_t)c.g << 8 | (uint32_t)c.b), name[p]), state[p]);
     }
     for (int i = 0; i < n; i++)
         key = hashed(key ^ list[i].to ^ list[i].dead << 30, list[i].text);

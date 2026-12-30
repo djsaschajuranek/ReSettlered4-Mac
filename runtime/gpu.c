@@ -393,18 +393,24 @@ static void read_part(GpuTex *t, const Vertex *v, uint32_t n)
     p[2] = (int)SDL_ceilf(u1 * (float)t->w), p[3] = (int)SDL_ceilf(v1 * (float)t->h);
 }
 
-void gpu_tex_upload(GpuTex *t, const uint32_t *rgba, int x, int y, int w, int h)
+void gpu_tex_upload_own(GpuTex *t, uint32_t *rgba, int x, int y, int w, int h)
 {
     if (read_before(t, x, y, w, h))
         record();
     uploads = grow(uploads, &cap_uploads, nuploads + 1, sizeof *uploads);
     Upload *u = &uploads[nuploads++];
-    *u = (Upload){t, malloc((size_t)w * h * 4), x, y, w, h};
-    if (!u->pixels)
-        fatal("out of memory for a texture upload");
-    memcpy(u->pixels, rgba, (size_t)w * h * 4);
+    *u = (Upload){t, rgba, x, y, w, h};
     if (x == 0 && y == 0 && w == t->w && h == t->h)
         t->cleared = true;
+}
+
+void gpu_tex_upload(GpuTex *t, const uint32_t *rgba, int x, int y, int w, int h)
+{
+    uint32_t *own = malloc((size_t)w * h * 4);
+    if (!own)
+        fatal("out of memory for a texture upload");
+    memcpy(own, rgba, (size_t)w * h * 4);
+    gpu_tex_upload_own(t, own, x, y, w, h);
 }
 
 /* whoever calls it says what is read of tex */

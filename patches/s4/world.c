@@ -1,6 +1,9 @@
 /* The living map: day and night, seasons, weather, grass, water and life around the houses, drawn
  * over the game's own picture (runtime/world.metal). Only drawn: nothing here writes what the
  * simulation reads or asks its random generator, so two players may see different weather and stay in step. */
+#ifdef __APPLE__
+#include <dispatch/dispatch.h>
+#endif
 #include <SDL3/SDL.h>
 #include <math.h>
 #include <stdlib.h>
@@ -527,6 +530,34 @@ static float light_missing(uint32_t place)
 }
 
 /* what lies on the visible ground, four values for each cell in each mask */
+typedef struct { GpuCorner *out; uint32_t map, n, ms; int y0, cols; } MaskRows;
+
+/* One row of cells. Several cores do them at once: it writes to its own row and its own cells of lit alone. */
+static void mask_row(void *rows, size_t k)
+{
+    const MaskRows *m = rows;
+    const uint32_t map = m->map, n = m->n;
+    const int y = m->y0 + (int)k;
+    const float s = 1.0f / MASK_SCALE;
+    GpuCorner *out = m->out + k * (size_t)m->cols;
+    /* the first column of an even row; the next one down starts half a cell to the left */
+    int x0 = (int)floorf(-cam.x0 / cam.sx + (float)(y & ~1) / 2) - 1;
+    for (int i = 0; i < m->cols; i++) {
+        int x = x0 + i;
+        uint32_t at = cell_at(x, y), c = map + at * 4, type = RB(c + 1);
+        bool inside = x >= 0 && y >= 0 && x < (int)n && y < (int)n;
+        float px, py, is = inside ? game_light(c) : 0, seen = inside ? light_glides(map, x, y, at, m->ms) : 0;
+        cell_place(x, y, c, &px, &py);
+        float path = type == 28 ? 0.8f : (float)wear[at] / 255;
+        *out++ = (GpuCorner){px * s, py * s,
+                             {bgra((float)shore[at] / 255, grass_on(type), seen, path),
+                              bgra(snow_on(type), (float)burnt[at] / 255, is, at_river(map, x, y)),
+                              /* stone on a way, else the summit's snow */
+                              bgra(rock_on(type), type == 28 || type == 29, type == 29 ? 1 : (float)peak[at] / 255, water[at] == WATER_LAKE)},
+                             {0}};
+    }
+}
+
 static void draw_masks(void)
 {
     uint32_t map = RD(MAP_CELLS), n = RD(MAP_WIDTH), ms = (uint32_t)SDL_GetTicks();
@@ -545,28 +576,15 @@ static void draw_masks(void)
     /* an even row first, and a width that stays while the zoom changes a little: gpu_world_grid's net */
     int y0 = ((int)(-cam.y0 / cam.sy) - 2) & ~1, y1 = (int)(((float)view_h - cam.y0 - 150 * cam.lift) / cam.sy) + 2;
     int cols = ((int)((float)view_w / cam.sx) + 6 + 31) & ~31;    /* a row loses up to two at its right end */
-    float s = 1.0f / MASK_SCALE;
     for (int i = 0; i < 3; i++)
         gpu_tex_clear(mask[i]);
-    GpuCorner *out = gpu_world_grid(mask, cols, y1 - y0 + 1);
-    for (int y = y0; y <= y1; y++) {
-        /* the first column of an even row; the next one down starts half a cell to the left */
-        int x0 = (int)floorf(-cam.x0 / cam.sx + (float)(y & ~1) / 2) - 1;
-        for (int i = 0; i < cols; i++) {
-            int x = x0 + i;
-            uint32_t at = cell_at(x, y), c = map + at * 4, type = RB(c + 1);
-            bool inside = x >= 0 && y >= 0 && x < (int)n && y < (int)n;
-            float px, py, is = inside ? game_light(c) : 0, seen = inside ? light_glides(map, x, y, at, ms) : 0;
-            cell_place(x, y, c, &px, &py);
-            float path = type == 28 ? 0.8f : (float)wear[at] / 255;
-            *out++ = (GpuCorner){px * s, py * s,
-                                 {bgra((float)shore[at] / 255, grass_on(type), seen, path),
-                                  bgra(snow_on(type), (float)burnt[at] / 255, is, at_river(map, x, y)),
-                                  /* stone on a way, else the summit's snow */
-                                  bgra(rock_on(type), type == 28 || type == 29, type == 29 ? 1 : (float)peak[at] / 255, water[at] == WATER_LAKE)},
-                                 {0}};
-        }
-    }
+    MaskRows m = {gpu_world_grid(mask, cols, y1 - y0 + 1), map, n, ms, y0, cols};
+#ifdef __APPLE__
+    dispatch_apply_f((size_t)(y1 - y0 + 1), dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), &m, mask_row);
+#else
+    for (int y = y0; y <= y1; y++)
+        mask_row(&m, (size_t)(y - y0));
+#endif
 }
 
 /* ---- time ---- */
@@ -867,6 +885,11 @@ MOD_REPLACE(FN_DRAW_OBJECTS)
         return;
     }
     if (!engine || !RD(MAP_CELLS) || !RD(MAP_HANDLER) || !gpu_world() || !any_on()) {
+        if (RD(MAP_CELLS) && RD(MAP_HANDLER)) {        /* world_middle asks where the view is all the same */
+            read_camera();
+            world.v[0][1] = cam.sx / 24, world.v[1][0] = cam.x0, world.v[1][1] = cam.y0;
+            world.v[1][2] = (float)RD(VIEW_W), world.v[1][3] = (float)RD(VIEW_H);
+        }
         MOD_ORIGINAL(FN_DRAW_OBJECTS);
         return;
     }
@@ -879,7 +902,7 @@ MOD_REPLACE(FN_DRAW_OBJECTS)
     static uint32_t last_tick, last_cells, last_width;
     uint32_t tick = RD(RD(GAME_STATE_PTR) + GAME_TICK);
     if (tick < last_tick || tick > last_tick + 1000 || RD(MAP_CELLS) != last_cells || RD(MAP_WIDTH) != last_width)
-        new_game(), holds = false;
+        new_game(), no_wonder(), thunder = 0, holds = false;
     last_cells = RD(MAP_CELLS), last_width = RD(MAP_WIDTH);
     uint32_t passed = tick > last_tick && tick <= last_tick + 1000 ? tick - last_tick : 0;
     last_tick = tick;
@@ -910,10 +933,10 @@ MOD_REPLACE(FN_DRAW_OBJECTS)
         village();
         burning(tick);
         fighting();
-        if (patch_on(P_NATURE))
-            ghosts(), wonders_among();
-        qsort(things, (size_t)nthings, sizeof *things, by_row);
     }
+    if (patch_on(P_NATURE))
+        ghosts(), wonders_among();
+    qsort(things, (size_t)nthings, sizeof *things, by_row);
     nature_sounds(world.v[4][2]);
     world.v[7][2] = ships_seen ? 1 : 0;
     ships_seen = false;
