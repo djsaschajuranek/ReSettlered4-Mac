@@ -595,6 +595,17 @@ static float ramp(float x, float a, float b)
     return t * t * (3 - 2 * t);
 }
 
+/* How much of the land is white. Between a quarter and a half the snow lies in patches, with slush and grass
+ * among them: the first snow and the last one stay there for a while, some five minutes of a season's thirty. */
+static float snow_cover(float s)
+{
+    static const float at[][2] = {{2.85f, 0}, {2.95f, 0.25f}, {3.13f, 0.46f}, {3.30f, 1}, {3.66f, 1}, {3.78f, 0.47f}, {3.95f, 0.24f}, {4.0f, 0}};
+    for (size_t i = 1; i < SDL_arraysize(at); i++)
+        if (s >= at[i - 1][0] && s < at[i][0])
+            return at[i - 1][1] + (at[i][1] - at[i - 1][1]) * (s - at[i - 1][0]) / (at[i][0] - at[i - 1][0]);
+    return 0;
+}
+
 static void set_time(void)
 {
     uint32_t tick = RD(RD(GAME_STATE_PTR) + GAME_TICK);
@@ -617,7 +628,7 @@ static void set_time(void)
     dusk = ramp(d, 0.62f, 0.70f) * (1 - ramp(d, 0.73f, 0.78f)) + ramp(d, 0.94f, 0.98f) + (1 - ramp(d, 0.0f, 0.06f));
     dusk = SDL_min(dusk, 1);
     float spring = (1 - ramp(s, 0.75f, 1.05f)) * ramp(s, 0.0f, 0.15f), autumn = ramp(s, 1.85f, 2.3f) * (s < 3.6f);
-    float winter = ramp(s, 2.85f, 3.2f) * (1 - ramp(s, 3.8f, 4.0f)), summer = ramp(s, 1.0f, 1.35f) * (1 - ramp(s, 1.9f, 2.3f));
+    float winter = snow_cover(s), summer = ramp(s, 1.0f, 1.35f) * (1 - ramp(s, 1.9f, 2.3f));
 
     /* the weather changes every seven minutes, mostly between fair and cloudy */
     double w = (double)tick / (TICKS_PER_MINUTE * 7.0);
@@ -665,6 +676,10 @@ static void set_time(void)
     float after = kind[0] >= 0.74f && kind[1] < 0.74f ? 1 : 0;
     world.v[4][3] = !patch_on(P_WEATHER) ? 0 : SDL_max(rain, after * (1 - ramp(part, 0.12f, 0.55f)) * (1 - ramp(winter, 0.3f, 0.7f)));
     world.v[7][0] = !patch_on(P_WEATHER) || hash1(slot, 8) > 0.7f ? 0 : after * ramp(part, 0.05f, 0.11f) * (1 - ramp(part, 0.24f, 0.36f)) * (1 - ramp(night, 0, 0.2f)) * (1 - winter);
+    /* the first snow does not stay dry, and the last one melts: slush without any rain. It freezes over by
+     * full winter, comes back before the snow goes and dries up in early spring. */
+    float thaw = s > 2 ? ramp(s, 2.87f, 2.98f) * (1 - ramp(s, 3.14f, 3.32f)) + ramp(s, 3.62f, 3.78f) : 1 - ramp(s, 0.03f, 0.22f);
+    world.v[4][3] = SDL_max(world.v[4][3], 0.9f * thaw);
     world.v[7][1] = patch_on(P_NATURE) ? 1 : 0;
     /* shadows: from the left of things in the morning to their right in the evening, long when the sun is low;
      * at night a short pale one of the moon */
