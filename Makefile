@@ -415,16 +415,18 @@ test: $(TESTS)
 	$(BUILD)/test-memory$(EXE)
 	$(BUILD)/test-scaffold$(EXE)
 	$(BUILD)/test-children$(EXE)
+	$(BUILD)/test-drawer$(EXE)
 	$(BUILD)/test-paths$(EXE) $(BUILD)
 
 $(BUILD)/test-host$(EXE): $(HOST_SRC)
 $(BUILD)/test-memory$(EXE): runtime/mem.c $(HOST_SRC)
 $(BUILD)/test-paths$(EXE): runtime/vfs.c
 $(BUILD)/test-meet_live$(EXE): runtime/meet.c
-$(BUILD)/test-scaffold$(EXE) $(BUILD)/test-children$(EXE): RT_CFLAGS += $(SDL_CFLAGS)
+$(BUILD)/test-drawer$(EXE): runtime/drawer.c
+$(BUILD)/test-scaffold$(EXE) $(BUILD)/test-children$(EXE) $(BUILD)/test-drawer$(EXE): RT_CFLAGS += $(SDL_CFLAGS)
 $(TESTS): $(BUILD)/test-%$(EXE): tests/%.c common/compat.c $(wildcard common/*.h runtime/*.h)
 	@mkdir -p $(dir $@)
-	$(CC) $(OPT) $(CFLAGS) $(WARN) $(RT_CFLAGS) -o $@ $(filter %.c,$^) $(if $(filter %/test-scaffold$(EXE) %/test-children$(EXE),$@),$(LIBS),$(filter -static -lpthread,$(LIBS)))
+	$(CC) $(OPT) $(CFLAGS) $(WARN) $(RT_CFLAGS) -o $@ $(filter-out runtime/drawer.c,$(filter %.c,$^)) $(if $(filter %/test-scaffold$(EXE) %/test-children$(EXE) %/test-drawer$(EXE),$@),$(LIBS),$(filter -static -lpthread,$(LIBS)))
 
 run: all
 	$(BIN) -g $(GAME)

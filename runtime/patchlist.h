@@ -196,12 +196,13 @@ static inline int patch_get(PatchId p)
 {
     static int value[P_COUNT];
     static uint32_t from[P_COUNT];
-    uint32_t now = settings_changes;
-    if (from[p] != now) {
-        value[p] = settings_get(patch_defs[p].key, patch_defs[p].fallback);
-        from[p] = now;
+    /* the drawer asks, too: both may look it up, and then write the same */
+    uint32_t now = __atomic_load_n(&settings_changes, __ATOMIC_ACQUIRE);
+    if (__atomic_load_n(&from[p], __ATOMIC_ACQUIRE) != now) {
+        __atomic_store_n(&value[p], settings_get(patch_defs[p].key, patch_defs[p].fallback), __ATOMIC_RELAXED);
+        __atomic_store_n(&from[p], now, __ATOMIC_RELEASE);
     }
-    return value[p];
+    return __atomic_load_n(&value[p], __ATOMIC_RELAXED);
 }
 static inline bool patch_on(PatchId p) { return patch_get(p) != 0; }
 

@@ -93,7 +93,8 @@ typedef struct SharpSheet_ {
     uint64_t written;           /* the number of its last upload, among all sheets' */
 } SharpSheet;
 
-void sharp_upload(SharpSheet **s, const uint32_t *rgba, int tw, int th, int x, int y, int w, int h);
+/* the pixels of a sheet that is about to change, a new one if there is none; NULL and none any more when not on */
+uint32_t *sharp_sheet(SharpSheet **s, bool on, int tw, int th);
 void sharp_free(SharpSheet *s);
 /* The picture at x0..x1, y0..y1 of the sheet; the first call orders it, NULL until it is there. sails: NULL, or
  * the ellipse a windmill's sails sweep, its middle in pixels of the picture and xx, xy, yy of its shape. */

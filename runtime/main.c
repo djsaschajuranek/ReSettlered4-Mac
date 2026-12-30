@@ -68,6 +68,7 @@ void fatal(const char *fmt, ...)
     log_line(stderr, "fatal", msg);
     if (log_file)
         log_line(log_file, "fatal", msg);
+    draw_fatal(msg);
     /* before the screenshot, which a broken state can make fault again */
     fprintf(stderr, "registers: eax=%08x ebx=%08x ecx=%08x edx=%08x esi=%08x edi=%08x ebp=%08x esp=%08x\n", EAX,
             EBX, ECX, EDX, ESI, EDI, EBP, ESP);

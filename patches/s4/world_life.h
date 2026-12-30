@@ -60,6 +60,24 @@ typedef struct {
 static House houses[KEPT_HOUSES], before[KEPT_HOUSES];
 static int nhouses, nbefore;
 
+/* Those of the last frame, for the game's thread. The drawer goes on with the line they stand on: a copy of it. */
+static void houses_before(void)
+{
+    static int16_t *feet;
+    static size_t cap;
+    size_t n = 0;
+    for (int i = 0; i < nhouses; i++)
+        n += (size_t)houses[i].w;
+    if (n > cap && !(feet = realloc(feet, (cap = n * 2) * sizeof *feet)))
+        fatal("out of memory for the living map");
+    n = 0;
+    for (int i = 0; i < nhouses; n += (size_t)houses[i++].w) {
+        before[i] = houses[i];
+        before[i].bottom = memcpy(feet + n, houses[i].bottom, (size_t)houses[i].w * sizeof *feet);
+    }
+    nbefore = nhouses, nhouses = 0;
+}
+
 /* whether a house's picture covers this point of the target */
 static bool covered(float x, float y)
 {
@@ -298,14 +316,14 @@ static GpuTex *child_pictures(uint32_t people, int look)
     }
     if (walk[people] && !made[people][look]) {
         child_sheet(walk[people], (int)people, look, sheet);
-        GpuTex *t = made[people][look] = gpu_tex_new(SHEET_WIDE, SHEET_HIGH);
-        gpu_tex_upload(t, (const uint32_t *)sheet, 0, 0, SHEET_WIDE, SHEET_HIGH);
+        made[people][look] = gpu_tex_new(SHEET_WIDE, SHEET_HIGH);
+        gpu_tex_fill(made[people][look], sheet, SHEET_WIDE * 4, NULL, 0, 0, SHEET_WIDE, SHEET_HIGH, true);
     }
     GpuTex *t = walk[people] ? made[people][look] : NULL;
     /* its sharp pictures are made from a copy, which goes when they are switched off (win32/ddraw.c) */
-    if (t && sharp_ready() != (*gpu_tex_sheet(t) != NULL)) {
+    if (t && sharp_ready() != gpu_tex_keeps(t)) {
         child_sheet(walk[people], (int)people, look, sheet);
-        sharp_upload(gpu_tex_sheet(t), (const uint32_t *)sheet, SHEET_WIDE, SHEET_HIGH, 0, 0, SHEET_WIDE, SHEET_HIGH);
+        gpu_tex_fill(t, sheet, SHEET_WIDE * 4, NULL, 0, 0, SHEET_WIDE, SHEET_HIGH, true);
     }
     return t;
 }
@@ -1309,11 +1327,13 @@ static void tread(float x, float y, bool snow)
     step_sound(loud, SDL_clamp(dx, -1, 1), snow);
 }
 
-/* a figure's way over the ground, step by step: its sound, and in winter its prints */
-static void footprint(const Tag *t, const SharpPic *p, const float r[4])
+/* where the figures of the last frame stood on the map: the drawer finds it out, footprints() reads it a frame later */
+static struct { uint32_t id; float x, y; } feet[SPRITES];
+static int nfeet;
+
+static void stands_at(const Tag *t, const SharpPic *p, const float r[4])
 {
-    bool winter = world.v[2][2] >= 0.6f;
-    if (!winter && close_up() <= 0)
+    if ((world.v[2][2] < 0.6f && close_up() <= 0) || nfeet == SPRITES)
         return;
     float z = world.v[0][1], x = (r[0] + r[2]) / 2, y = r[3] - 2 * z;
     if (p && p->bottom) {
@@ -1329,13 +1349,19 @@ static void footprint(const Tag *t, const SharpPic *p, const float r[4])
         float step = (r[2] - r[0]) / (float)p->w;
         x = r[0] + ((float)sum / (float)n + 0.5f) * step, y = r[1] + (float)low * step;
     }
-    x = (x - world.v[1][0]) / z, y = (y - world.v[1][1]) / z;
-    uint32_t w = t->s.id % WALKERS;
+    feet[nfeet].id = t->s.id, feet[nfeet].x = (x - world.v[1][0]) / z, feet[nfeet++].y = (y - world.v[1][1]) / z;
+}
+
+/* a figure's way over the ground, step by step: its sound, and in winter its prints */
+static void footprint(uint32_t id, float x, float y)
+{
+    bool winter = world.v[2][2] >= 0.6f;
+    uint32_t w = id % WALKERS;
     float dx = x - walkers[w].x, dy = y - walkers[w].y, far = sqrtf(dx * dx + dy * dy * 2);
-    bool known = walkers[w].id == t->s.id;
+    bool known = walkers[w].id == id;
     if (known && far < 10)
         return;
-    walkers[w].id = t->s.id, walkers[w].x = x, walkers[w].y = y;
+    walkers[w].id = id, walkers[w].x = x, walkers[w].y = y;
     int cx, cy;
     /* out of sight for a while: no line of prints to where it is now */
     if (!known || far > 40 || !cell_below(x, y, &cx, &cy))
@@ -1354,6 +1380,13 @@ static void footprint(const Tag *t, const SharpPic *p, const float r[4])
     prints[next_print % PRINTS].x = x - dy / far * side, prints[next_print % PRINTS].y = y + dx / far * side * 0.7f;
     prints[next_print % PRINTS].cell = at, prints[next_print % PRINTS].art = ART_PRINT + art;
     prints[next_print++ % PRINTS].born = snow_clock;
+}
+
+static void footprints(void)
+{
+    for (int i = 0; i < nfeet; i++)
+        footprint(feet[i].id, feet[i].x, feet[i].y);
+    nfeet = 0;
 }
 
 /* all in one draw, on the ground and below everything that stands on it */
@@ -1386,7 +1419,7 @@ static void draw_prints(uint32_t passed)
 /* another game or a saved one: what was kept belongs to the last */
 static void new_game(void)
 {
-    next_wake = 0, nfights = 0;
+    next_wake = 0, nfights = 0, nhouses = 0, nfeet = 0;
     memset(sailing, 0, sizeof sailing);
     memset(walkers, 0, sizeof walkers);
     next_print = 0;

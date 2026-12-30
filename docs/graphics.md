@@ -438,8 +438,12 @@ switch it differently.
 - From the farthest zoom in winter at 3600x2250 this took one Apple silicon
   Mac from about 40 to 65 frames a second, together with `frames.c` and
   `unpack.c`. The game's own code stays on one thread: two players must reach the
-  same state at every tick. The network, the sound and the connection have
-  threads of their own.
+  same state at every tick. Drawing, the network, the sound and the connection
+  have threads of their own (architecture.md, Threads). With the drawer the
+  farthest zoom over a village with 540 soldiers went from 47 to 75 frames a
+  second at 3600x2250 and from about 78 to 120 at 1920x1200 (M4 Pro, vsync off).
+- A texture page the game writes to goes to the card only when something is drawn
+  from the page itself; sharp pictures do not need it (`bring` in `gpu.c`).
 - Paths, the ground of fights and fires are kept for the running session only; a
   loaded game starts without them.
 

@@ -233,7 +233,9 @@ static const uint32_t *lut(const Surface *s, bool keyed, uint16_t key)
             return luts[i].rgba;
     Lut *l = &luts[next];
     next = (next + 1) % 8;
-    if (!l->rgba && !(l->rgba = malloc(65536 * 4)))
+    if (l->rgba)
+        draw_wait(draw_mark());     /* what was filled through the old one */
+    else if (!(l->rgba = malloc(65536 * 4)))
         fatal("out of memory for a pixel table");
     memcpy(l->masks, m, sizeof m);
     l->keyed = keyed;
@@ -263,7 +265,7 @@ static void grow_rect(int r[4], int x0, int y0, int x1, int y1, int w, int h)
 static bool has_sheet(const Surface *s, bool keyed) { return s->w == s->h && s->w >= 128 && !keyed && gpu_world(); }
 static bool lacks_sheet(const Surface *s, bool keyed)
 {
-    return has_sheet(s, keyed) && sharp_ready() && !*gpu_tex_sheet(s->gpu);
+    return has_sheet(s, keyed) && sharp_ready() && !gpu_tex_keeps(s->gpu);
 }
 
 static void upload_part(Surface *s, bool keyed, const uint32_t *table, const int r[4])
@@ -271,18 +273,7 @@ static void upload_part(Surface *s, bool keyed, const uint32_t *table, const int
     int x0 = r[0], y0 = r[1], w = r[2] - x0, h = r[3] - y0;
     if (w <= 0 || h <= 0)
         return;
-    uint32_t *rgba = malloc((size_t)w * h * 4);
-    if (!rgba)
-        fatal("out of memory for a texture upload");
-    for (int y = 0; y < h; y++) {
-        const uint16_t *row = (const uint16_t *)(MEM_PTR(s->pixels) + (uint32_t)(y0 + y) * s->pitch) + x0;
-        uint32_t *out = rgba + (size_t)y * w;
-        for (int x = 0; x < w; x++)
-            out[x] = table[row[x]];
-    }
-    if (has_sheet(s, keyed))
-        sharp_upload(gpu_tex_sheet(s->gpu), rgba, s->w, s->h, x0, y0, w, h);
-    gpu_tex_upload_own(s->gpu, rgba, x0, y0, w, h);
+    gpu_tex_fill(s->gpu, MEM_PTR(s->pixels) + (uint32_t)y0 * s->pitch + (uint32_t)x0 * 2, s->pitch, table, x0, y0, w, h, has_sheet(s, keyed));
 }
 
 /* the surface's pixels as RGBA8 into its texture on the card: all of

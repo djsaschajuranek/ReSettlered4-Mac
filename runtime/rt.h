@@ -306,6 +306,17 @@ void weather_mix(float *out, int frames);                   /* added to what is 
  * player's copy and the carrier's colours, 565; NULL when they cannot be read, else to be freed (children.h) */
 uint8_t *settler_pictures(const char *game_dir, int people, uint32_t *n, uint8_t colours[512]);
 
+/* drawer.c: the thread that draws. run is called there with a copy of args, or at once without it. */
+bool draw_here(void);           /* false: leave a job */
+void draw_start(void);
+void draw_later(void (*run)(void *args), const void *args, size_t n);
+void *draw_room(void (*run)(void *args), size_t n);
+void draw_post(void);
+uint32_t draw_mark(void);
+void draw_wait(uint32_t mark);  /* until all jobs left before the mark are done */
+void draw_fatal(const char *msg);
+bool draw_failed(void);         /* in the middle of something: nothing on the card is to be touched */
+
 /* gpu.c: the graphics card through SDL_GPU */
 typedef struct GpuTex GpuTex;
 typedef struct {
@@ -330,7 +341,7 @@ void gpu_draw_tl(GpuTex *target, GpuTex *tex, const void *vertices, uint32_t n, 
 void gpu_fill(GpuTex *target, int x0, int y0, int x1, int y1, uint32_t bgra);
 void gpu_blit(GpuTex *target, int dx0, int dy0, int dx1, int dy1, GpuTex *src, int sx0, int sy0, int sx1, int sy1,
               bool keyed);
-void gpu_flush(void);
+void gpu_flush(void);           /* all of it to the card; the drawer has nothing left to do then */
 /* the living map (patches/s4/world.c): between begin and end every draw into target also writes what
  * glows and where a figure stands into glow, and takes its picture from the sharp ones (sharp.h) */
 typedef struct {
@@ -351,7 +362,8 @@ bool gpu_world(void);           /* a card with these shaders (Metal) */
 void gpu_world_begin(GpuTex *target, GpuTex *glow, const GpuWorld *w);
 void gpu_world_end(void);
 void gpu_world_sprite(const GpuSprite *s);
-/* the place of the last picture drawn: screen rectangle, and its sharp picture or NULL */
+/* The place of the last picture drawn: screen rectangle, and its sharp picture or NULL. This and the next two only from
+ * a job (draw_later). */
 const struct SharpPic_ *gpu_world_last(float rect[4]);
 /* the last sprite kept until the pass ends, and drawn once more inside a rectangle */
 int gpu_world_keep(void);
@@ -363,12 +375,15 @@ void gpu_world_shades(GpuTex *target, float scale);
 /* triangles added up, round spots of light */
 void gpu_world_mesh(GpuTex *target, const void *vertices, uint32_t n);
 /* The ground as a net of corners, each with its colour (BGRA, all four channels kept) in three masks. The
- * caller fills in what it returns, row after row, before it draws anything else. Every row of an uneven
+ * corners come row after row from malloc, and are freed when it is done. Every row of an uneven
  * number begins under the one above, every other one a corner further on. */
 typedef struct { float x, y; uint32_t color[3], pad[3]; } GpuCorner;
-GpuCorner *gpu_world_grid(GpuTex *const target[3], int cols, int rows);
+void gpu_world_grid(GpuTex *const target[3], GpuCorner *corners, int cols, int rows);
 void gpu_tex_clear(GpuTex *t);  /* the next draw into it starts from nothing */
-struct SharpSheet_ **gpu_tex_sheet(GpuTex *t);
+/* Pixels of the game's into t: 16 bits through a table of 65536, which must stay as it is until draw_wait, or RGBA8 without
+ * one. sheet: sharp pictures are to be made of what is on it (sharp.h), for which its pixels are kept. */
+void gpu_tex_fill(GpuTex *t, const void *px, uint32_t pitch, const uint32_t *table, int x, int y, int w, int h, bool sheet);
+bool gpu_tex_keeps(const GpuTex *t);    /* whether it was filled with a sheet last */
 void gpu_download(GpuTex *t, uint8_t *rgba);
 void gpu_download_rgb565(GpuTex *t, uint16_t *out);
 

@@ -33,7 +33,7 @@ typedef struct {
 static GpuTex *noise_tex, *atlas, *glow, *mask[3], *lights, *copy, *ground;
 static int view_w, view_h;
 static GpuWorld world;
-static Mesh light_mesh;
+static Mesh light_mesh, house_lights;   /* the second is the drawer's */
 static float night, dusk, rain, hour;     /* hour: 0 to 1, the day */
 static uint32_t today;
 
@@ -114,6 +114,15 @@ static bool asked, flying;
 void unpack(uint16_t *row, uint32_t pitch, int w, const uint8_t *in, const uint16_t *palette);
 
 /* The answer names the house's own picture, without what moves on it, and its palette: snow lies behind the sails, too. */
+typedef struct { uint16_t *px; int w, h; float x, y, shape; } Mill;
+
+static void mill_job(void *args)
+{
+    const Mill *m = args;
+    sharp_mill(m->px, m->w, m->h, m->x, m->y, m->shape);
+    free(m->px);
+}
+
 static void mill_picture(int mill, uint32_t info)
 {
     uint32_t pic = RD(info);
@@ -121,9 +130,8 @@ static void mill_picture(int mill, uint32_t info)
     uint16_t *px = calloc((size_t)w * (h + 2), 2);
     if (px) {
         unpack(px, (uint32_t)w * 2, w, MEM_PTR(pic + 12), (const uint16_t *)MEM_PTR(RD(info + 4)));
-        sharp_mill(px, w, h, (float)(int16_t)RW(pic + 4) + sweeps[mill].x, (float)(int16_t)RW(pic + 6) + sweeps[mill].y, sweeps[mill].xx);
+        draw_later(mill_job, &(Mill){px, w, h, (float)(int16_t)RW(pic + 4) + sweeps[mill].x, (float)(int16_t)RW(pic + 6) + sweeps[mill].y, sweeps[mill].xx}, sizeof(Mill));
     }
-    free(px);
 }
 
 MOD_REPLACE(FN_OBJECT_INFO)
@@ -162,8 +170,9 @@ MOD_REPLACE(FN_OBJECT_INFO)
     for (int i = 0; now.s.kind == SPRITE_BUILDING && now.s.species == WINDMILL && i < 4; i++)
         if ((int)RW(RD(EAX)) == sweeps[i].width)
             now.mill = i;
-    if (now.mill >= 0 && sharp_mill(NULL, 0, 0, 0, 0, sweeps[now.mill].xx))
-        mill_picture(now.mill, EAX);
+    static bool told[SDL_arraysize(sweeps)];
+    if (now.mill >= 0 && !told[now.mill])
+        told[now.mill] = true, mill_picture(now.mill, EAX);
     /* the river is drawn wider than the game's own, over the roots of what grows at its bank */
     if ((now.s.kind == SPRITE_DECO || now.s.kind == SPRITE_PLANT) && patch_on(P_NATURE))
         now.s.hidden = at_river(RD(MAP_CELLS), (int)(now.place & 0xffff), (int)(now.place >> 16)) ||
@@ -282,14 +291,16 @@ static void rect(Vert *v, float x0, float y0, float x1, float y1, float u0, floa
     memcpy(v, q, sizeof q);
 }
 
-static void light(float x, float y, float radius, float r, float g, float b, float k)
+static void light_on(Mesh *lights_to, float x, float y, float radius, float r, float g, float b, float k)
 {
     x /= MASK_SCALE, y /= MASK_SCALE, radius *= world.v[0][1] / MASK_SCALE * 2.1f;
     if (k <= 0.004f)
         return;
-    rect(more(&light_mesh, 6), x - radius, y - radius * 0.72f, x + radius, y + radius * 0.72f, 0, 0, 1, 1,
+    rect(more(lights_to, 6), x - radius, y - radius * 0.72f, x + radius, y + radius * 0.72f, 0, 0, 1, 1,
          bgra(r * k * 0.42f, g * k * 0.42f, b * k * 0.42f, 0));
 }
+
+static void light(float x, float y, float radius, float r, float g, float b, float k) { light_on(&light_mesh, x, y, radius, r, g, b, k); }
 
 /* ---- our own little pictures ---- */
 
@@ -578,13 +589,17 @@ static void draw_masks(void)
     int cols = ((int)((float)view_w / cam.sx) + 6 + 31) & ~31;    /* a row loses up to two at its right end */
     for (int i = 0; i < 3; i++)
         gpu_tex_clear(mask[i]);
-    MaskRows m = {gpu_world_grid(mask, cols, y1 - y0 + 1), map, n, ms, y0, cols};
+    GpuCorner *corners = malloc((size_t)cols * (size_t)(y1 - y0 + 1) * sizeof *corners);
+    if (!corners)
+        fatal("out of memory for the living map");
+    MaskRows m = {corners, map, n, ms, y0, cols};
 #ifdef __APPLE__
     dispatch_apply_f((size_t)(y1 - y0 + 1), dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), &m, mask_row);
 #else
     for (int y = y0; y <= y1; y++)
         mask_row(&m, (size_t)(y - y0));
 #endif
+    gpu_world_grid(mask, corners, cols, y1 - y0 + 1);
 }
 
 /* ---- time ---- */
@@ -700,12 +715,13 @@ static void set_time(void)
 
 /* ---- each sprite as it is drawn ---- */
 
-static void after_sprite(const Tag *t)
+/* What belongs to a figure's picture and place, which only the drawer knows. It may read world and what set_time made of it,
+ * as those change only while it rests, but nothing of the game's. */
+static void after_sprite(void *args)
 {
+    const Tag *t = args;
     float r[4];
     const SharpPic *p = gpu_world_last(r);
-    if (t->ship)
-        ship_moves(t);
     if (r[0] >= r[2])
         return;
     if (t->s.kind == SPRITE_BUILDING && p && p->bottom && nhouses < KEPT_HOUSES)
@@ -714,7 +730,7 @@ static void after_sprite(const Tag *t)
     if (t->s.kind == SPRITE_SETTLER)
         below_the_arch(t, p);
     if (t->s.kind == SPRITE_SETTLER && t->s.species != NO_FIGURE)
-        footprint(t, p, r);
+        stands_at(t, p, r);
     if (t->s.kind == SPRITE_TREE && patch_on(P_NATURE))
         falling_leaf(t, r);
     float z = world.v[0][1], time = world.v[0][0], id = (float)(t->s.id % 4096);
@@ -727,16 +743,16 @@ static void after_sprite(const Tag *t)
                 float k = SDL_clamp((night - 0.15f - 0.2f * hash1(t->s.id, 78)) * 8, 0, 1) * (1 + 0.05f * sinf(time * 9 + id));
                 gpu_world_sprite(NULL);
                 picture(target_now, ART_LAMP, x - 4 * z, y - 25 * z, false, 1, 1);
-                light(x, y - 21 * z, 18, 1, 0.66f, 0.28f, 1.0f * k);
-                light(x, y - 8 * z, 64, 1, 0.55f, 0.20f, 0.62f * k);
+                light_on(&house_lights, x, y - 21 * z, 18, 1, 0.66f, 0.28f, 1.0f * k);
+                light_on(&house_lights, x, y - 8 * z, 64, 1, 0.55f, 0.20f, 0.62f * k);
             } else if (l->what == LIGHT_FIRE) {
                 float k = (0.35f + 0.65f * night) * (1 + 0.12f * sinf(time * 11 + id));
-                light(x, y, 40, 1, 0.45f, 0.12f, k * (0.3f + 0.7f * night));
+                light_on(&house_lights, x, y, 40, 1, 0.45f, 0.12f, k * (0.3f + 0.7f * night));
             } else {
                 float h = hash1(t->s.id % 4096, 77 + (uint32_t)l->x), on = SDL_clamp((night - 0.22f - 0.3f * h) * 12, 0, 1);
                 on *= l->what == LIGHT_ROOF ? 1 - world.v[2][2] : 1;
-                light(x - 3 * z, y + 7 * z, 20, 0.95f, 0.62f, 0.22f, on * 0.95f);
-                light(x - 3 * z, y + 7 * z, 52, 0.9f, 0.5f, 0.18f, on * 0.40f);
+                light_on(&house_lights, x - 3 * z, y + 7 * z, 20, 0.95f, 0.62f, 0.22f, on * 0.95f);
+                light_on(&house_lights, x - 3 * z, y + 7 * z, 52, 0.9f, 0.5f, 0.18f, on * 0.40f);
             }
         }
     }
@@ -757,12 +773,18 @@ static void torch(const Tag *t)
     light(x, y, 48, 1, 0.52f, 0.18f, 0.75f * on * flick);
 }
 
+/* the texture cache may be filled anew before a second flush of the frame */
+static void keep_none(void *args)
+{
+    (void)args;
+    for (int i = 0; i < nhouses; i++)
+        houses[i].kept = -1;
+}
+
 MOD_REPLACE(FN_FLUSH_SPRITES)
 {
     flushing = main_view ? 0 : -1;
-    /* the texture cache may be filled anew before a second flush of the frame */
-    for (int i = 0; i < nhouses; i++)
-        houses[i].kept = -1;
+    draw_later(keep_none, &(int){0}, sizeof(int));
     MOD_ORIGINAL(FN_FLUSH_SPRITES);
     flushing = -1;
     if (main_view)
@@ -790,7 +812,9 @@ MOD_REPLACE(FN_DRAW_SPRITE)
     gpu_world_sprite(&tags[k].s);
     MOD_ORIGINAL(FN_DRAW_SPRITE);
     uint32_t result = EAX;
-    after_sprite(&tags[k]);
+    draw_later(after_sprite, &tags[k], sizeof tags[k]);
+    if (tags[k].ship)
+        ship_moves(&tags[k]);
     EAX = result;
     flushing = k + 1;
 }
@@ -837,8 +861,11 @@ static bool any_on(void)
 #define HOLD_MS 350
 #define FADE_MS 130
 
-static void hold_back(GpuTex *back, const int all[4])
+/* the drawer's: it knows what is lacking */
+static void hold_back(void *args)
 {
+    GpuTex *back = *(GpuTex **)args;
+    const int all[4] = {0, 0, view_w, view_h};
     static float x, y;
     static uint64_t since, fading, tired;
     static int frames;
@@ -885,6 +912,18 @@ static void small_view(uint32_t engine, int pass, const int at[4])
     gpu_world_pass(pass, back, (GpuTex *[5]){copy}, &world, at);
 }
 
+static void frame_job(void *args)
+{
+    (void)args;
+    sharp_frame();
+}
+
+static void lamps_job(void *args)
+{
+    gpu_world_mesh(*(GpuTex **)args, house_lights.v, house_lights.n);
+    house_lights.n = 0;
+}
+
 /* the objects of the map: arg 0 the main view, 1 the small one */
 MOD_REPLACE(FN_DRAW_OBJECTS)
 {
@@ -899,6 +938,9 @@ MOD_REPLACE(FN_DRAW_OBJECTS)
         EAX = drawn;
         return;
     }
+    /* long since, when the last frame was shown: from here on world changes */
+    static uint32_t frame_done;
+    draw_wait(frame_done);
     if (!engine || !RD(MAP_CELLS) || !RD(MAP_HANDLER) || !gpu_world() || !any_on()) {
         if (RD(MAP_CELLS) && RD(MAP_HANDLER)) {        /* world_middle asks where the view is all the same */
             read_camera();
@@ -908,7 +950,7 @@ MOD_REPLACE(FN_DRAW_OBJECTS)
         MOD_ORIGINAL(FN_DRAW_OBJECTS);
         return;
     }
-    sharp_frame();
+    draw_later(frame_job, &(int){0}, sizeof(int));
     if (sharp_ground_changed())
         WB(LANDSCAPE_WHOLE, 1);         /* the ground kept from the last frame still has the coarse texture */
     int w = (int)RD(VIEW_W), h = (int)RD(VIEW_H);
@@ -941,8 +983,9 @@ MOD_REPLACE(FN_DRAW_OBJECTS)
     light_mesh.n = 0;
     target_now = back;
     main_view = true;
-    memcpy(before, houses, (size_t)(nbefore = nhouses) * sizeof *houses);
-    nhouses = nthings = next_thing = 0;
+    houses_before();
+    footprints();
+    nthings = next_thing = 0;
     if (patch_on(P_VILLAGE)) {
         remember(tick);
         village();
@@ -977,9 +1020,11 @@ MOD_REPLACE(FN_DRAW_OBJECTS)
     gpu_tex_clear(lights);
     gpu_world_shades(lights, MASK_SCALE);
     gpu_world_mesh(lights, light_mesh.v, light_mesh.n);
+    draw_later(lamps_job, &lights, sizeof lights);
     gpu_world_pass(WORLD_COPY, copy, (GpuTex *[5]){back}, &world, all);
     gpu_world_pass(WORLD_LIGHT, back, (GpuTex *[5]){copy, glow, lights, mask[0], noise_tex}, &world, all);
-    hold_back(back, all);
+    draw_later(hold_back, &back, sizeof back);
+    frame_done = draw_mark();
     EAX = result;
 }
 

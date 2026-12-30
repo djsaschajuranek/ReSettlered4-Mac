@@ -20,6 +20,8 @@ struct GpuTex {
     bool cleared;               /* has content (else the first pass clears) */
     bool bare;                  /* cleared to nothing, alpha 0 */
     SharpSheet *sheet;
+    bool keeps;                 /* the game's thread: it has a sheet, or will have */
+    int late[4];                /* what its sheet has and the card has not: texels x0, y0, x1, y1 */
 };
 
 typedef struct {
@@ -312,30 +314,42 @@ SDL_GPUDevice *gpu_device(void)
     rt_log("GPU: %s, %s, driver %s", SDL_GetGPUDeviceDriver(device),
            SDL_GetStringProperty(props, SDL_PROP_GPU_DEVICE_NAME_STRING, "unnamed"),
            SDL_GetStringProperty(props, SDL_PROP_GPU_DEVICE_DRIVER_VERSION_STRING, "of unknown version"));
+    sharp_ready();              /* its threads and locks, before two threads ask for them */
+    draw_start();
     return device;
 }
 
 GpuTex *gpu_tex_new(int w, int h) { return tex_new(w, h, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM); }
 GpuTex *gpu_tex_new_mask(int w, int h) { return tex_new(w, h, SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT); }
 
+typedef struct { GpuTex *t; SDL_GPUTextureFormat format; } Make;
+
+static void make_job(void *args)
+{
+    const Make *m = args;
+    GpuTex *t = m->t;
+    SDL_GPUTextureCreateInfo ci = {.type = SDL_GPU_TEXTURETYPE_2D, .format = m->format,
+                                   .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET,
+                                   .width = (Uint32)t->w, .height = (Uint32)t->h, .layer_count_or_depth = 1,
+                                   .num_levels = 1};
+    if (!(t->tex = SDL_CreateGPUTexture(device, &ci)))
+        fatal("GPU texture %dx%d: %s", t->w, t->h, SDL_GetError());
+}
+
 static GpuTex *tex_new(int w, int h, SDL_GPUTextureFormat format)
 {
     GpuTex *t = calloc(1, sizeof *t);
-    SDL_GPUTextureCreateInfo ci = {.type = SDL_GPU_TEXTURETYPE_2D, .format = format,
-                                   .usage = SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET,
-                                   .width = (Uint32)w, .height = (Uint32)h, .layer_count_or_depth = 1,
-                                   .num_levels = 1};
-    if (!t || !(t->tex = SDL_CreateGPUTexture(device, &ci)))
-        fatal("GPU texture %dx%d: %s", w, h, SDL_GetError());
+    if (!t)
+        fatal("out of memory for a texture");
     t->w = w;
     t->h = h;
+    draw_later(make_job, &(Make){t, format}, sizeof(Make));
     return t;
 }
 
-void gpu_tex_free(GpuTex *t)
+static void free_job(void *args)
 {
-    if (!t)
-        return;
+    GpuTex *t = *(GpuTex **)args;
     bool waits = t->used_in == batch || t->read_in == batch;
     /* also what has been sent to but not drawn yet, and what a sharp figure only names: a game that is left
      * lets go of all its pages in the midst of a batch */
@@ -345,18 +359,34 @@ void gpu_tex_free(GpuTex *t)
         waits = draws[i].tex == t;
     if (waits)
         record();
-    video_gpu_freed(t);
     sharp_free(t->sheet);
     SDL_ReleaseGPUTexture(device, t->tex);
     free(t->parts);
     free(t);
 }
 
-SDL_GPUTexture *gpu_tex_handle(GpuTex *t) { return t->tex; }
-SharpSheet **gpu_tex_sheet(GpuTex *t) { return &t->sheet; }
+void gpu_tex_free(GpuTex *t)
+{
+    if (!t)
+        return;
+    video_gpu_freed(t);         /* the drawer's own go through free_job at once: video.c knows none of them */
+    draw_later(free_job, &t, sizeof t);
+}
+
+SDL_GPUTexture *gpu_tex_handle(GpuTex *t)
+{
+    draw_wait(draw_mark());
+    return t->tex;
+}
+
+static void clear_job(void *args) { gpu_tex_clear(*(GpuTex **)args); }
 
 void gpu_tex_clear(GpuTex *t)
 {
+    if (!draw_here()) {
+        draw_later(clear_job, &t, sizeof t);
+        return;
+    }
     if (t->used_in == batch || t->read_in == batch)
         record();
     t->cleared = false;
@@ -393,8 +423,18 @@ static void read_part(GpuTex *t, const Vertex *v, uint32_t n)
     p[2] = (int)SDL_ceilf(u1 * (float)t->w), p[3] = (int)SDL_ceilf(v1 * (float)t->h);
 }
 
+static void upload_job(void *args)
+{
+    const Upload *u = args;
+    gpu_tex_upload_own(u->tex, u->pixels, u->x, u->y, u->w, u->h);
+}
+
 void gpu_tex_upload_own(GpuTex *t, uint32_t *rgba, int x, int y, int w, int h)
 {
+    if (!draw_here()) {
+        draw_later(upload_job, &(Upload){t, rgba, x, y, w, h}, sizeof(Upload));
+        return;
+    }
     if (read_before(t, x, y, w, h))
         record();
     uploads = grow(uploads, &cap_uploads, nuploads + 1, sizeof *uploads);
@@ -413,6 +453,78 @@ void gpu_tex_upload(GpuTex *t, const uint32_t *rgba, int x, int y, int w, int h)
     gpu_tex_upload_own(t, own, x, y, w, h);
 }
 
+/* A sheet has the pixels, and nearly every figure is drawn from its sharp picture or from own_page: far out over an
+ * army that saves sending 25 MB in each frame. Whoever does draw from the page brings them first. */
+static void bring(GpuTex *t)
+{
+    int x = t->late[0], y = t->late[1], w = t->late[2] - x, h = t->late[3] - y;
+    if (w <= 0 || !t->sheet)
+        return;
+    uint32_t *own = malloc((size_t)w * h * 4);
+    if (!own)
+        fatal("out of memory for a texture upload");
+    for (int i = 0; i < h; i++)
+        memcpy(own + (size_t)i * w, t->sheet->px + (size_t)(y + i) * t->w + x, (size_t)w * 4);
+    memset(t->late, 0, sizeof t->late);
+    gpu_tex_upload_own(t, own, x, y, w, h);
+}
+
+typedef struct { GpuTex *t; const uint32_t *table; int x, y, w, h; bool sheet, on; _Alignas(16) uint8_t px[]; } Fill;
+
+static void fill_job(void *args)
+{
+    const Fill *f = args;
+    GpuTex *t = f->t;
+    const int w = f->w, h = f->h;
+    uint32_t *to = NULL, wide = (uint32_t)w;
+    if (!f->on)
+        bring(t);               /* what waits is older than this, and the sheet may go */
+    if (f->sheet) {
+        if ((to = sharp_sheet(&t->sheet, f->on, t->w, t->h)))
+            to += (size_t)f->y * t->w + f->x, wide = (uint32_t)t->w;
+    }
+    uint32_t *own = to ? NULL : malloc((size_t)w * h * 4);
+    if (!to && !(to = own))
+        fatal("out of memory for a texture upload");
+    for (int y = 0; y < h; y++) {
+        uint32_t *out = to + (size_t)y * wide;
+        const uint16_t *in = (const uint16_t *)f->px + (size_t)y * w;
+        if (!f->table)
+            memcpy(out, f->px + (size_t)y * w * 4, (size_t)w * 4);
+        for (int x = 0; f->table && x < w; x++)
+            out[x] = f->table[in[x]];
+    }
+    if (own) {
+        gpu_tex_upload_own(t, own, f->x, f->y, w, h);
+        return;
+    }
+    int *r = t->late;
+    bool none = r[0] >= r[2];
+    r[0] = none ? f->x : SDL_min(r[0], f->x), r[1] = none ? f->y : SDL_min(r[1], f->y);
+    r[2] = none ? f->x + w : SDL_max(r[2], f->x + w), r[3] = none ? f->y + h : SDL_max(r[3], f->y + h);
+}
+
+void gpu_tex_fill(GpuTex *t, const void *px, uint32_t pitch, const uint32_t *table, int x, int y, int w, int h, bool sheet)
+{
+    const size_t row = (size_t)w * (table ? 2 : 4), n = sizeof(Fill) + row * (size_t)h;
+    const bool now = draw_here();
+    Fill *f = now ? malloc(n) : draw_room(fill_job, n);
+    if (!f)
+        fatal("out of memory for a texture upload");
+    *f = (Fill){t, table, x, y, w, h, sheet, sheet && sharp_ready()};
+    t->keeps = f->on;
+    for (int i = 0; i < h; i++)
+        memcpy(f->px + (size_t)i * row, (const uint8_t *)px + (size_t)i * pitch, row);
+    if (!now) {
+        draw_post();
+        return;
+    }
+    fill_job(f);
+    free(f);
+}
+
+bool gpu_tex_keeps(const GpuTex *t) { return t->keeps; }
+
 /* whoever calls it says what is read of tex */
 static Draw *put_draw(GpuTex *target, GpuTex *tex, const GpuState *st, const Vertex *v, uint32_t n)
 {
@@ -429,6 +541,7 @@ static Draw *put_draw(GpuTex *target, GpuTex *tex, const GpuState *st, const Ver
 
 static Draw *add_draw(GpuTex *target, GpuTex *tex, const GpuState *st, const Vertex *v, uint32_t n)
 {
+    bring(tex);
     read_part(tex, v, n);
     return put_draw(target, tex, st, v, n);
 }
@@ -621,8 +734,15 @@ static const SharpPic *plain_pic(GpuTex *tex, int x, int y, int w, int h, int ki
     return &p;
 }
 
+typedef struct { GpuTex *target; float scale; } Shades;
+static void shades_job(void *args) { gpu_world_shades(((Shades *)args)->target, ((Shades *)args)->scale); }
+
 void gpu_world_shades(GpuTex *target, float scale)
 {
+    if (!draw_here()) {
+        draw_later(shades_job, &(Shades){target, scale}, sizeof(Shades));
+        return;
+    }
     GpuState st = {.scissor = {0, 0, target->w, target->h}};
     for (int i = 0; i < nshades; i++) {
         for (uint32_t k = 0; k < shades[i].n; k++)
@@ -669,7 +789,7 @@ static const Pieces *pieces_of(const uint32_t *px, int page, int w, int h, const
     if (!out)
         fatal("out of memory for a building site");
     if (p->tex)
-        gpu_tex_free(p->tex);
+        free_job(&p->tex);
     *p = (Pieces){v, world_frame, gpu_tex_new(w, h), w, h, .plan = plan};
     p->n = cut_pieces(px, page, w, h, plan, frame, out, p->turn);
     gpu_tex_upload(p->tex, out, 0, 0, w, h);
@@ -699,7 +819,7 @@ static void site_clear(int i)
     GpuTex **all[] = {&sites[i].wood, &sites[i].behind, &sites[i].frame_tex};
     for (int k = 0; k < 3; k++) {
         if (*all[k])
-            gpu_tex_free(*all[k]);
+            free_job(all[k]);
         *all[k] = NULL;
     }
 }
@@ -730,7 +850,7 @@ static GpuTex *wood_upload(GpuTex *t, Wood *o, const uint32_t *px, int page)
     if (!out)
         fatal("out of memory for a building site");
     if (t && (t->w != w || t->h != h))
-        gpu_tex_free(t), t = NULL;
+        free_job(&t), t = NULL;
     if (!t)
         t = gpu_tex_new(w, h);
     gpu_tex_upload(t, out, 0, 0, w, h);
@@ -1124,8 +1244,10 @@ static void add_sprite(GpuTex *target, GpuTex *tex, const Vertex *v, uint32_t n,
         }
         v = moved, tex = own_page, sx = at[0], sy = at[1];
     }
-    if (own)
+    if (own) {
+        bring(tex);
         read_part(tex, v, n);
+    }
     Draw *d = put_draw(target, tex, st, v, n);
     d->how = DRAW_SPRITE;
     d->pass = grid ? 2 : pic ? 1 : 0;
@@ -1168,10 +1290,25 @@ static void add_sprite(GpuTex *target, GpuTex *tex, const Vertex *v, uint32_t n,
     }
 }
 
+typedef struct { GpuTex *target, *tex; GpuState st; uint32_t n; _Alignas(16) Vertex v[]; } Triangles;
+
+static void triangles_job(void *args)
+{
+    const Triangles *t = args;
+    gpu_draw_tl(t->target, t->tex, t->v, t->n, &t->st);
+}
+
 void gpu_draw_tl(GpuTex *target, GpuTex *tex, const void *vertices, uint32_t n, const GpuState *st)
 {
     if (!n)
         return;
+    if (!draw_here()) {
+        Triangles *t = draw_room(triangles_job, sizeof *t + n * sizeof(Vertex));
+        *t = (Triangles){target, tex, *st, n};
+        memcpy(t->v, vertices, n * sizeof(Vertex));
+        draw_post();
+        return;
+    }
     if (target == world_target) {
         add_sprite(target, tex ? tex : white, vertices, n, st);
         return;
@@ -1189,8 +1326,15 @@ void gpu_draw_tl(GpuTex *target, GpuTex *tex, const void *vertices, uint32_t n, 
     add_draw(target, tex ? tex : white, st, vertices, n);
 }
 
+typedef struct { GpuTex *target, *glow; GpuWorld w; } Begin;
+static void begin_job(void *args) { gpu_world_begin(((Begin *)args)->target, ((Begin *)args)->glow, &((Begin *)args)->w); }
+
 void gpu_world_begin(GpuTex *target, GpuTex *glow, const GpuWorld *w)
 {
+    if (!draw_here()) {
+        draw_later(begin_job, &(Begin){target, glow, *w}, sizeof(Begin));
+        return;
+    }
     gpu_tex_clear(glow);
     gpu_world_mesh(glow, NULL, 0);
     world_target = target;
@@ -1204,10 +1348,21 @@ void gpu_world_begin(GpuTex *target, GpuTex *glow, const GpuWorld *w)
     sprite_now = (GpuSprite){0};
 }
 
-void gpu_world_end(void) { world_target = NULL; }
+static void end_job(void *args)
+{
+    (void)args;
+    world_target = NULL;
+}
+void gpu_world_end(void) { draw_later(end_job, &(int){0}, sizeof(int)); }
+
+static void sprite_job(void *args) { gpu_world_sprite(args); }
 
 void gpu_world_sprite(const GpuSprite *s)
 {
+    if (!draw_here()) {
+        draw_later(sprite_job, s ? s : &(GpuSprite){0}, sizeof *s);
+        return;
+    }
     sprite_now = s ? *s : (GpuSprite){0};
     last_pic = NULL;
     last_rect[0] = last_rect[2] = 0;
@@ -1243,8 +1398,19 @@ void gpu_world_again(int i, const int scissor[4])
     again = false;
 }
 
+typedef struct { GpuTex *target; uint32_t n; _Alignas(16) Vertex v[]; } Spots;
+static void spots_job(void *args) { gpu_world_mesh(((Spots *)args)->target, ((Spots *)args)->v, ((Spots *)args)->n); }
+
 void gpu_world_mesh(GpuTex *target, const void *vertices, uint32_t n)
 {
+    if (!draw_here()) {
+        Spots *s = draw_room(spots_job, sizeof *s + n * sizeof(Vertex));
+        *s = (Spots){target, n};
+        if (n)
+            memcpy(s->v, vertices, n * sizeof(Vertex));
+        draw_post();
+        return;
+    }
     static const Vertex none[3];    /* a clear happens in the first pass that draws: nothing to draw is a draw too */
     GpuState st = {.scissor = {0, 0, target->w, target->h}};
     if (n || !target->cleared)
@@ -1282,8 +1448,15 @@ static void weave(int cols, int rows)
     net_cols = cols, net_rows = rows;
 }
 
-GpuCorner *gpu_world_grid(GpuTex *const target[3], int cols, int rows)
+typedef struct { GpuTex *target[3]; GpuCorner *corners; int cols, rows; } Net;
+static void net_job(void *args) { gpu_world_grid(((Net *)args)->target, ((Net *)args)->corners, ((Net *)args)->cols, ((Net *)args)->rows); }
+
+void gpu_world_grid(GpuTex *const target[3], GpuCorner *corners, int cols, int rows)
 {
+    if (!draw_here()) {
+        draw_later(net_job, &(Net){{target[0], target[1], target[2]}, corners, cols, rows}, sizeof(Net));
+        return;
+    }
     SDL_COMPILE_TIME_ASSERT(corner, sizeof(GpuCorner) == sizeof(Vertex));
     if (cols != net_cols || rows > net_rows) {
         record();       /* what is waiting still means the old one */
@@ -1296,8 +1469,9 @@ GpuCorner *gpu_world_grid(GpuTex *const target[3], int cols, int rows)
         Draw *d = put_draw(target[i], white, &st, NULL, 0);
         d->how = DRAW_MASK, d->pass = i, d->first = first, d->count = (uint32_t)((cols - 1) * (rows - 1) * 6);
     }
+    memcpy(verts + first, corners, n * sizeof *corners);
     nverts += n;
-    return (GpuCorner *)(verts + first);
+    free(corners);
 }
 
 /* a quad over target pixels x0..x1, y0..y1, texels u0..u1, v0..v1; the corners sit half
@@ -1313,8 +1487,23 @@ static Draw *quad(GpuTex *target, GpuTex *tex, const GpuState *st, float x0, flo
     return add_draw(target, tex, st, q, 6);
 }
 
+typedef struct { int which; GpuTex *target, *tex[5]; GpuWorld w; int scissor[4]; } Pass;
+
+static void pass_job(void *args)
+{
+    const Pass *p = args;
+    gpu_world_pass(p->which, p->target, p->tex, &p->w, p->scissor);
+}
+
 void gpu_world_pass(int which, GpuTex *target, GpuTex *const tex[5], const GpuWorld *w, const int scissor[4])
 {
+    if (!draw_here()) {
+        Pass p = {.which = which, .target = target, .w = *w};
+        memcpy(p.tex, tex, sizeof p.tex);
+        memcpy(p.scissor, scissor, sizeof p.scissor);
+        draw_later(pass_job, &p, sizeof p);
+        return;
+    }
     GpuState st = {.scissor = {scissor[0], scissor[1], scissor[2], scissor[3]}};
     Draw *d = quad(target, tex[0], &st, 0, 0, (float)target->w, (float)target->h, 0, 0, 1, 1, 0xffffffffu);
     d->how = DRAW_PASS;
@@ -1326,8 +1515,23 @@ void gpu_world_pass(int which, GpuTex *target, GpuTex *const tex[5], const GpuWo
     d->extra = add_extra(w, 12);
 }
 
+typedef struct { GpuTex *target, *src; int to[4], from[4]; uint32_t bgra; bool keyed; } Copy;
+
+static void copy_job(void *args)
+{
+    const Copy *c = args;
+    if (c->src)
+        gpu_blit(c->target, c->to[0], c->to[1], c->to[2], c->to[3], c->src, c->from[0], c->from[1], c->from[2], c->from[3], c->keyed);
+    else
+        gpu_fill(c->target, c->to[0], c->to[1], c->to[2], c->to[3], c->bgra);
+}
+
 void gpu_fill(GpuTex *target, int x0, int y0, int x1, int y1, uint32_t bgra)
 {
+    if (!draw_here()) {
+        draw_later(copy_job, &(Copy){.target = target, .to = {x0, y0, x1, y1}, .bgra = bgra}, sizeof(Copy));
+        return;
+    }
     GpuState st = {.blend = false, .scissor = {x0, y0, x1 - x0, y1 - y0}};
     quad(target, white, &st, (float)x0, (float)y0, (float)x1, (float)y1, 0, 0, 1, 1, bgra);
 }
@@ -1335,6 +1539,10 @@ void gpu_fill(GpuTex *target, int x0, int y0, int x1, int y1, uint32_t bgra)
 void gpu_blit(GpuTex *target, int dx0, int dy0, int dx1, int dy1, GpuTex *src, int sx0, int sy0, int sx1, int sy1,
               bool keyed)
 {
+    if (!draw_here()) {
+        draw_later(copy_job, &(Copy){target, src, {dx0, dy0, dx1, dy1}, {sx0, sy0, sx1, sy1}, .keyed = keyed}, sizeof(Copy));
+        return;
+    }
     /* nearest texels, so a colour key's alpha 0 never bleeds into its
      * neighbours; with a key, blending drops the keyed texels */
     GpuState st = {.blend = keyed, .scissor = {dx0, dy0, dx1 - dx0, dy1 - dy0}};
@@ -1486,8 +1694,19 @@ static void record(void)
 
 /* everything recorded goes to the card; the next frame starts the
  * buffers from the front */
+static void flush_job(void *args)
+{
+    (void)args;
+    gpu_flush();
+}
+
 void gpu_flush(void)
 {
+    if (!draw_here()) {
+        draw_later(flush_job, &(int){0}, sizeof(int));
+        draw_wait(draw_mark());
+        return;
+    }
     record();
     /* never more than three frames ahead of the card: SDL keeps every buffer it had to cycle, and
      * without this the game's burst of frames after loading took over 1 GB for good */
@@ -1507,8 +1726,16 @@ void gpu_flush(void)
 }
 
 /* the target's pixels, four bytes each, for screenshots; waits for the card */
+typedef struct { GpuTex *t; uint8_t *out; } Download;
+static void download_job(void *args) { gpu_download(((Download *)args)->t, ((Download *)args)->out); }
+
 void gpu_download(GpuTex *t, uint8_t *out)
 {
+    if (!draw_here()) {
+        draw_later(download_job, &(Download){t, out}, sizeof(Download));
+        draw_wait(draw_mark());
+        return;
+    }
     gpu_flush();
     uint32_t bytes = (uint32_t)(t->w * t->h * 4);
     SDL_GPUTransferBufferCreateInfo ti = {.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD, .size = bytes};

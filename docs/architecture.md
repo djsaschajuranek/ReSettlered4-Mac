@@ -159,7 +159,7 @@ records the requested size, capacity and heap index. A magic value marks
 live blocks and is cleared when a block is freed.
 
 `make test` runs the tests of the guest memory and the host's threads and
-coroutines, and of the scaffolds' perspective, in `tests/`.
+coroutines, of the scaffolds' perspective and of the drawing thread's ring, in `tests/`.
 
 ### Calls and returns
 
@@ -523,9 +523,30 @@ Apple Silicon, `ucontext` on Linux and Intel Macs), with its own CPU state, shad
 stack (`rt_shadow` is a pointer the switch swaps), guest stack and TEB
 (SEH chain, TLS slots, last error; `current_teb()` follows the FS base).
 Only one runs at a time, so neither guest memory nor the runtime needs
-locks, and SDL stays on its thread. When a guest thread ends, its stack
+locks, and SDL's window and events stay on its thread. When a guest thread ends, its stack
 and TEB can be reused. Its open handles stay signaled and retain its exit
 code even after the scheduler reuses the slot.
+
+Drawing has a thread of its own, the drawer (`drawer.c`). The game's
+thread writes jobs into a ring of 8 MB, each with a copy of what it
+needs (vertices, states, pixels), and the drawer works through them in
+order while the walk over the map goes on. All of `gpu.c` and `sharp.c`
+runs there, and what `world.c` does right after a figure (lamps, falling
+leaves, the hoofs behind a house). Rules:
+
+- The drawer never touches the guest's memory or `cpu`. The simulation
+  does not know of it, so two players stay in step, and a program with
+  it plays with one without.
+- `gpu_flush` waits until the ring is empty, so no frame is ever behind.
+  Between frames the drawer rests, and only then may the game's thread
+  read what it left (`houses_before`, `footprints`).
+- `settings_set_str` waits for it as well.
+- A `fatal` on the drawer is told by the game's thread, at its next job.
+- `draw_thread=0` in `settings.ini` draws on the game's thread as before.
+
+`tests/drawer.c` drives the ring past the turn of its counters; it is
+clean under the thread sanitizer. The whole program cannot run under it,
+as the guest's fixed addresses lie where the sanitizer keeps its own.
 
 A thread gives way in `thread_wait()`: `Sleep`, waits for events,
 mutexes and threads (`WaitForSingleObject`, `WaitForMultipleObjects`), a

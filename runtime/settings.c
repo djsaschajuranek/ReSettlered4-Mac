@@ -98,6 +98,7 @@ const char *settings_get_str(const char *key)
 /* rewritten whole: one value per click, and the game never writes this file */
 void settings_set_str(const char *key, const char *text)
 {
+    draw_wait(draw_mark());     /* the drawer reads them, too */
     int i = 0;
     while (i < nfile && strcmp(file_items[i].key, key))
         i++;

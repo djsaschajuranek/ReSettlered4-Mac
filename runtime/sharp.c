@@ -66,7 +66,7 @@ static uint64_t frame = 1;
 static Pic *houses;
 static int jobs;                /* pictures on their way for their tiles only */
 static Pic *finished;            /* to the card at the start of the next frame, between two batches */
-static bool ground_changed;
+static SDL_AtomicInt ground_changed;
 
 static SDL_Mutex *lock;
 static SDL_Condition *wake;
@@ -1157,7 +1157,7 @@ static size_t put(Pic *p)
     }
     if (p->pub.kind == SPRITE_GROUND) {
         p->pub.hd = gpu_tex_new(w, h);
-        ground_changed = true;
+        SDL_SetAtomicInt(&ground_changed, 1);
     } else {
         if (!place(p)) {
             p->failed = false;  /* asked for again */
@@ -1191,12 +1191,12 @@ static size_t put(Pic *p)
     return (size_t)w * h * 4;
 }
 
-void sharp_upload(SharpSheet **at, const uint32_t *rgba, int tw, int th, int x, int y, int w, int h)
+uint32_t *sharp_sheet(SharpSheet **at, bool on, int tw, int th)
 {
-    if (!sharp_on()) {
+    if (!on) {
         sharp_free(*at);        /* it would miss this change */
         *at = NULL;
-        return;
+        return NULL;
     }
     SharpSheet *s = *at;
     if (!s) {
@@ -1204,12 +1204,11 @@ void sharp_upload(SharpSheet **at, const uint32_t *rgba, int tw, int th, int x, 
             fatal("out of memory for a sheet");
         s->w = tw, s->h = th;
     }
-    for (int i = 0; i < h; i++)
-        memcpy(s->px + (size_t)(y + i) * tw + x, rgba + (size_t)i * w, (size_t)w * 4);
     static uint64_t uploads;
     s->written = ++uploads;
     s->whole = NULL;
     s->filled += s->filled < 2;
+    return s->px;
 }
 
 void sharp_free(SharpSheet *s)
@@ -1576,7 +1575,7 @@ void sharp_frame(void)
     lacks = 0;
     sweep();
     if (SDL_SetAtomicInt(&ground_done, 0))
-        ground_changed = true;
+        SDL_SetAtomicInt(&ground_changed, 1);
     for (Pic *p = state > 0 && jobs ? buckets[0] : NULL; p; p = p->next)
         if ((p->base || p->orphan) && !p->failed && SDL_GetAtomicInt(&p->done))
             p->failed = true, p->queue = finished, finished = p;
@@ -1588,19 +1587,15 @@ void sharp_frame(void)
     put_rough();
 }
 
-bool sharp_ground_changed(void)
-{
-    bool c = ground_changed;
-    ground_changed = false;
-    return c;
-}
+bool sharp_ground_changed(void) { return SDL_SetAtomicInt(&ground_changed, 0) != 0; }
 
 #else
 void sharp_snow(bool near) { (void)near; }
 int sharp_lacking(bool many) { (void)many; return 0; }
-void sharp_upload(SharpSheet **at, const uint32_t *rgba, int tw, int th, int x, int y, int w, int h)
+uint32_t *sharp_sheet(SharpSheet **at, bool on, int tw, int th)
 {
-    (void)at, (void)rgba, (void)tw, (void)th, (void)x, (void)y, (void)w, (void)h;
+    (void)at, (void)on, (void)tw, (void)th;
+    return NULL;
 }
 void sharp_free(SharpSheet *s) { (void)s; }
 bool sharp_mill(const uint16_t *argb4, int w, int h, float x, float y, float shape)

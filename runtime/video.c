@@ -1220,7 +1220,7 @@ char *video_pref_path(void)
 void video_save_screenshot(void)
 {
     /* a stop calls this, and exit() then again */
-    if (!opt.screenshot || last_saved || (!last_frame && !last_gpu))
+    if (!opt.screenshot || last_saved || (!last_frame && !last_gpu) || draw_failed())
         return;
     if (last_gpu) {
         uint16_t *f = realloc(last_frame, (size_t)last_w * last_h * 2);

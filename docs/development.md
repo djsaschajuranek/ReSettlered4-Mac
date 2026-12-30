@@ -38,7 +38,7 @@ make GAME=/other/copy # another copy of the game (paths without spaces)
 make tcc              # build/resettlered4-tcc, the launcher program
 make objects          # all of the program but the game's code, without the game (the CI's x86_32 build)
 make shaders          # runtime/shaders/ into runtime/gpu_shaders.h (committed)
-make test             # tests/: guest memory, threads, child processes, file names outside ASCII
+make test             # tests/: guest memory, threads, the drawing thread, child processes, file names outside ASCII
 make dist             # the package for this system in dist/ (tools/package.sh)
 make clean            # build/
 make clean-gen        # gen/
