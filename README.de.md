@@ -113,6 +113,7 @@ verschieden einstellen.
 - Krieg und Frieden: Frieden anbieten oder Krieg erklären, auch bei
   Computergegnern.
 - Computergegner greifen nur Türme an, die sie gefunden haben.
+- Das Dunkle Volk als Computergegner, auch zu zweit.
 - Das Spiel speichert alle zehn Minuten von selbst.
 - Träger holen Waren in einer sinnvolleren Reihenfolge.
 

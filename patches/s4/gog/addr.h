@@ -200,6 +200,7 @@
 #define FN_NETWORK_FRAME 0057c860
 #define LOBBY_NETWORK_RETURN 0x4d12eeu
 #define HOST_LOGIN_TIMEOUT 0xa31b10u
+#define FN_DELETE 0x5afef6u              /* operator delete, cdecl */
 #define FN_NEW 0x5b0242u                 /* operator new, cdecl (size) */
 /* The LAN screen's frame and events (thiscall; event, ret 4): number LAN_JOIN enters the
  * game LAN_SELECTED of the LAN_FOUND in the list, whose entries lie in the screen itself */
@@ -223,6 +224,14 @@
 #define GS_SEAT_KIND 0x5cu
 #define GS_PERSON 1u                     /* 2 and 3: the computer plays */
 #define GS_SEAT_ADDRESS 0xa4u
+#define GS_SEAT_PEOPLE 0x17cu            /* PEOPLE_..., PEOPLE_ANY for the question mark */
+#define GS_SEAT_CHOICE 0x36bu            /* byte per seat: the map leaves its people open */
+#define GS_START_GOODS 0x24u             /* 1: a player begins with goods, not with the map's houses */
+/* The lobby's messages (thiscall (message), ret 4): its number at +4, a seat at +8; the settings
+ * go to everybody with FN_LOBBY_TELL */
+#define FN_LOBBY_MESSAGE 004ce550
+#define LOBBY_SEAT_KIND 0x57u            /* a click on a computer player's sign: weak, strong */
+#define FN_LOBBY_TELL 0x57d300
 /* cdecl (path, out): the GENERAL chunk of a save, with the seat of whoever saved it (0 the
  * first); and the reader of the PLAYERS chunk, which sets LOCAL_PLAYER (1 the first) */
 #define FN_SAVE_GENERAL 004e6750
@@ -539,7 +548,12 @@
 #define PLAYER_COUNT 0x7d207cu
 #define PLAYER_SIZE 0x30u
 #define PLAYER_PEOPLE 0x7d19b4u
+/* The Dark Tribe's attack, thiscall, ret 8: 1 looks for a target among the players of a mask, 1 the first */
+#define FN_DARK_ATTACK_TURN 00502bc0
+#define DARK_ATTACK_FOES 0x2cu
+#define AI_TICK 0x7d8950u
 #define PEOPLE_DARK_TRIBE 3u
+#define PEOPLE_ANY 5u
 #define PLAYER_COLOR 0x7d19c4u
 #define PLAYER_NAME 0x7d19ccu
 #define PLAYER_NAME_LENGTH 0x7d19d0u
@@ -602,6 +616,15 @@
  * view: cell size (16.16), first cell, pixels into it, left border, size, height factor */
 #define MAP_CELLS 0x18c3900cu
 #define MAP_WIDTH 0x18c39008u
+/* the engine's own note of the same cells; it is told dark land cell by cell, bit 0x40 of a cell's third byte */
+#define FN_GFX_MAP 18c02050
+#define FN_GFX_DARK 0x18c02280u
+#define GFX_CELLS 0x18c3b6bcu
+#define GFX_CELLS_WIDTH 0x18c3b6b4u
+/* S4_Main: a byte for each cell (MAP_SIZE to a row), 4 dark land */
+#define FN_MAKE_DARK 0048f330            /* thiscall (x, y, a square or seven), without a look at the edges */
+#define LAND_FLAGS 0x681cf0u
+#define LAND_DARK 4u
 #define CELL_W 0x18c38ff8u
 #define CELL_H 0x18c38ffcu
 #define VIEW_X 0x18c39014u

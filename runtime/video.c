@@ -787,7 +787,7 @@ void video_add_click(unsigned ms, int x, int y)
 {
     if (nclicks == MAX_CLICKS)
         fatal("more than %d --click options", MAX_CLICKS);
-    clicks[nclicks++] = (Click){ms, x, y, 0};
+    clicks[nclicks++] = (Click){.ms = ms, .x = x, .y = y};
 }
 
 /* Scripted right-button drags (--drag MS:X,Y:DX,DY): press at X,Y, move by DX,DY every

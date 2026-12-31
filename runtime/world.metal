@@ -69,9 +69,15 @@ constexpr sampler wraps(filter::linear, address::repeat);
 static float4 drift(texture2d<float> noise, float2 p) { return noise.sample(wraps, p / 1024.0); }
 static float vnoise(float2 p)
 {
-    float2 i = floor(p), f = fract(p);
+    float2 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + float2(1, 0)), f.x), mix(hash(i + float2(0, 1)), hash(i + float2(1, 1)), f.x), f.y);
+    /* hash() of the four corners at once: neighbours share their products, which cost the most */
+    uint2 q = uint2(int2(floor(p))) * uint2(0x9e3779b1u, 0x85ebca77u);
+    uint4 h = (q.x + uint4(0, 0x9e3779b1u, 0, 0x9e3779b1u)) ^ (q.y + uint4(0, 0, 0x85ebca77u, 0x85ebca77u));
+    h = (h ^ h >> 15) * 0x2c1b3c6du;
+    h = (h ^ h >> 12) * 0x297a2d39u;
+    float4 v = float4((h ^ h >> 15) & 0xffffff) / 16777216.0;
+    return mix(mix(v.x, v.y, f.x), mix(v.z, v.w, f.x), f.y);
 }
 static float gust(float t, float2 p) { float g = max(0.0, sin(t * 1.1 - p.x * 0.012 - p.y * 0.006)); return g * g; }
 
@@ -109,6 +115,10 @@ static float3 thatch(float3 c)
     return mix(c, lum(c) * float3(1.22, 1.00, 0.56), 0.70 * yellow);
 }
 
+/* The latest that turns_white and roof_white ever say. From then on everything is white: nobody needs to ask the
+ * noise, which took a third of the time of all figures in deep winter. */
+constant float ALL_WHITE = 0.901;
+
 /* bough by bough, each object at its own time: pixel by pixel looks like dust */
 static float turns_white(float id, float2 q)
 {
@@ -131,7 +141,7 @@ static float3 plain_season(float3 c, float2 q, constant Sprite &s)
         return c;
     if (kind == 5.0)
         c = thatch(c);
-    if (s.w.season.z <= (kind == 5.0 ? roof_white(s.own.what.y, q, q.y / (s.own.slot.w * 2.0)) : turns_white(s.own.what.y, q)))
+    if (s.w.season.z <= ALL_WHITE && s.w.season.z <= (kind == 5.0 ? roof_white(s.own.what.y, q, q.y / (s.own.slot.w * 2.0)) : turns_white(s.own.what.y, q)))
         return leaves(c, q, s);
     float l = lum(c), n = 0.5 * vnoise(q / 4.0) + 0.6 * l;
     if (kind == 8.0 || kind == 11.0)        /* little stays on signs, reeds and grass */
@@ -182,32 +192,33 @@ template <int HOW> static float4 texel(texture2d<float> tex, texture2d<float> hd
         tile = 0;
     }
     uint2 p = tile ? uint2((tile - 2) % 64, (tile - 2) / 64) * 64 + uint2(at % 64) : uint2(at + int2(s.own.sharp.xy));
-    float4 c = tile ? tiles.read(p) : hd.read(p);
-    if (c.a == 0.0 && s.own.sharp.w < 0.5)
-        return 0.0;
     float2 q = float2(at);
     float id = s.own.what.y, winter = s.w.season.z;
-    if (s.own.sharp.w > 0.5 && winter > 0.0) {
+    bool both = s.own.sharp.w > 0.5 && winter > 0.0;
+    float4 lies = both ? (tile ? white_tiles.read(p) : snow.read(p)) : 0.0;
+    float4 c = both && winter > ALL_WHITE ? lies : tile ? tiles.read(p) : hd.read(p);
+    if (c.a == 0.0 && lies.a == 0.0)
+        return 0.0;
+    if (both && winter <= ALL_WHITE) {
         if (HOW == HOUSE || s.own.what.x == 5.0) {
             float2 a = q - float2(s.own.turn2.z * 2.0, 0.0);
             float high = q.y / float(size.y), left = winter - roof_white(id, a, high);
             if (left > -0.12) {
-                float4 lies = tile ? white_tiles.read(p) : snow.read(p);
                 float more = lum(lies.rgb) - lum(c.rgb);
                 if (left > 0.0) {
                     /* a lip where it ends below, in the shade there */
-                    bool end = winter < 0.98 && more > 0.10 && winter < roof_white(id, a + float2(0.0, 2.0), high);
+                    bool end = more > 0.10 && winter < roof_white(id, a + float2(0.0, 2.0), high);
                     c = lies;
                     c.rgb *= end ? float3(0.80, 0.86, 0.94) : float3(1.0);
                 } else if (more > 0.10 && winter > roof_white(id, a - float2(0.0, 2.0), high))
                     c.rgb *= float3(0.52, 0.56, 0.68);
             }
         } else if (winter > turns_white(id, q))
-            c = tile ? white_tiles.read(p) : snow.read(p);
+            c = lies;
         else {
             c.rgb = leaves(c.rgb, q, s);
         }
-    } else {
+    } else if (!both) {
         c.rgb = leaves(c.rgb, q, s);
     }
     int code = int(c.a * 255.0 + 0.5);
@@ -719,8 +730,9 @@ static float summit(Ground g, texture2d<float> rocks, thread float3 &c, float2 a
     return cover;
 }
 
-/* calm snow in its place, with the slopes' shade, some of its grain and low drifts across the wind */
-static float3 summit_snow(Ground g, float here, float2 a, float2 uv, float fade, float bright, float4 n)
+/* Calm snow in its place, with the slopes' shade, some of its grain and low drifts across the wind. white: how much of
+ * the land is, too. The summit is then no other snow than the patches below it, which show no slope. */
+static float3 summit_snow(Ground g, float here, float2 a, float2 uv, float fade, float bright, float4 n, float white)
 {
     float2 px = g.zoom / g.size;
     float near = 0.0, wide = 0.0;
@@ -733,8 +745,9 @@ static float3 summit_snow(Ground g, float here, float2 a, float2 uv, float fade,
     float grain = clamp((lum(g.scene.sample(soft, uv).rgb) - near) * to, -0.12, 0.12);
     float2 b = float2(a.x * 0.9 + a.y * 0.5, a.y * 2.3 - a.x * 0.5);
     float ridge = drift(g.noise, b).g, lee = drift(g.noise, b + float2(3.0, 7.0)).g;
-    float3 snow = snowed(0.5 + 0.35 * grain + 0.9 * (ridge - lee) + 0.10 * (n.b - 0.5), 0.5, cloudy(g.noise, a + float2(120, 40)).b);
-    return snow * mix(float3(0.66, 0.75, 0.89), float3(1.0), smoothstep(0.25, 0.85, lit)) * bright;
+    float3 snow = snowed(0.5 + 0.35 * grain + (0.9 - 0.6 * white) * (ridge - lee) + 0.10 * (n.b - 0.5), 0.5, cloudy(g.noise, a + float2(120, 40)).b);
+    float3 shade = mix(float3(0.74, 0.81, 0.91), float3(0.93, 0.955, 0.985), white);
+    return snow * mix(shade, float3(1.0), smoothstep(0.25, 0.85, lit)) * bright;
 }
 
 static float snow_field(texture2d<float> noise, float2 a) { return 0.50 * drift(noise, a * 0.7).b + 0.50 * drift(noise, a).g; }
@@ -991,7 +1004,7 @@ fragment Out world_ground(In in [[stage_in]], constant World &w [[buffer(0)]],
     }
     if (top > 0.0) {
         float4 at = rocks.sample(soft, uv);
-        c = mix(c, summit_snow(g, saturate(at.b - at.g), a, uv, fade, bright, n), top);
+        c = mix(c, summit_snow(g, saturate(at.b - at.g), a, uv, fade, bright, n, saturate(winter * 4.0)), top);
     }
     if (w.on.y > 0.5 && sd > -26.0) {
         /* at a mouth the river runs out into the sea */

@@ -16,6 +16,7 @@ The first version of this fork, for the Mac.
   saved games for two that go on with an invitation.
 - War and peace, also with computer players.
 - Computer players attack only towers they have found.
+- The Dark Tribe as a computer opponent, also for two players together.
 - Autosave every ten minutes.
 - Carriers fetch goods in a more sensible order.
 - More frames a second far out.

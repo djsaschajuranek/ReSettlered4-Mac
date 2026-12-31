@@ -107,6 +107,7 @@ None of it changes the game's rules, so two players may set it differently.
 - A saved game for two can be continued with an invitation.
 - War and peace: offer peace, declare war, also with computer players.
 - Computer players attack only towers they have found.
+- The Dark Tribe as a computer opponent, also for two players together.
 - Saves by itself every ten minutes.
 - Carriers fetch goods in a more sensible order.
 

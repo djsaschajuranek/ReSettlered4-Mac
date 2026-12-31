@@ -453,7 +453,7 @@ void gpu_tex_upload(GpuTex *t, const uint32_t *rgba, int x, int y, int w, int h)
     gpu_tex_upload_own(t, own, x, y, w, h);
 }
 
-/* A sheet has the pixels, and nearly every figure is drawn from its sharp picture or from own_page: far out over an
+/* A sheet has the pixels, and nearly every figure is drawn from its sharp picture or from own_pages: far out over an
  * army that saves sending 25 MB in each frame. Whoever does draw from the page brings them first. */
 static void bring(GpuTex *t)
 {
@@ -628,47 +628,61 @@ static const SharpPic *like_it(const SharpPic *pic, int sw, int sh)
 
 /* The game writes its cache page anew about ten times a frame. What is drawn from it with the game's own pixels
  * gets a place on a page of our own that nothing else is written to in the same frame, else every time would
- * need a new batch (gpu_tex_upload). */
+ * need a new batch (gpu_tex_upload). A wood seen from far fills more than one page. */
 #define OWN_PAGE 2048
-static GpuTex *own_page;
-static int own_x, own_y, own_row;
-static uint64_t own_round;      /* a new one with each frame and each time the page is full */
+#define OWN_PAGES 6
+static GpuTex *own_pages[OWN_PAGES];
+static int own_page, own_x, own_y, own_row;
+static uint64_t own_round;      /* a new one with each frame and each time the last page is full */
 
-static bool own_place(const SharpSheet *s, int sx, int sy, int sw, int sh, int at[2])
+/* The shadows of a frame, by the page their pictures are on: one draw for each page. */
+static struct { GpuTex *tex; Vertex *v; uint32_t n, cap; } shades[32];
+static int nshades;
+
+/* the page it is on now, NULL for none */
+static GpuTex *own_place(const SharpSheet *s, int sx, int sy, int sw, int sh, int at[2])
 {
     int w = sw + 2, h = sh + 2;         /* and what lies around it, which filters read */
     if (!s || sw < 1 || sh < 1 || w > OWN_PAGE / 2 || h > OWN_PAGE / 2)
-        return false;
+        return NULL;
     /* the same tuft of grass again and again: once is enough */
-    static struct { uint64_t round, written, where; int x, y; } known[1024];
+    static struct { uint64_t round, written, where; GpuTex *page; int x, y; } known[1024];
     uint64_t where = (uint64_t)sx << 48 | (uint64_t)sy << 32 | (uint64_t)sw << 16 | (uint64_t)sh;
     uint64_t i = (where ^ s->written) * 0x9e3779b97f4a7c15u >> 54;
     if (known[i].round == own_round && known[i].written == s->written && known[i].where == where) {
         at[0] = known[i].x, at[1] = known[i].y;
-        return true;
+        return known[i].page;
     }
     if (own_x + w > OWN_PAGE)
         own_x = 0, own_y += own_row, own_row = 0;
-    if (own_y + h > OWN_PAGE)
-        own_x = own_y = own_row = 0, own_round++;       /* over the first ones: gpu_tex_upload sees to that */
+    if (own_y + h > OWN_PAGE) {
+        own_x = own_y = own_row = 0;
+        if (own_page < OWN_PAGES - 1) {
+            own_page++;
+        } else {
+            /* over the first ones: gpu_tex_upload sees to that, but shadows are drawn at the end */
+            own_round++;
+            for (int k = 0; k < nshades; k++)
+                if (shades[k].tex == own_pages[own_page])
+                    shades[k].n = 0;
+        }
+    }
     static uint32_t px[OWN_PAGE / 2 * OWN_PAGE / 2];
     for (int y = 0; y < h; y++)
         for (int x = 0; x < w; x++) {
             int fx = sx + x - 1, fy = sy + y - 1;
             px[y * w + x] = fx < 0 || fy < 0 || fx >= s->w || fy >= s->h ? 0 : s->px[fy * s->w + fx];
         }
-    if (!own_page)
-        own_page = gpu_tex_new(OWN_PAGE, OWN_PAGE);
-    gpu_tex_upload(own_page, px, own_x, own_y, w, h);
+    GpuTex *page = own_pages[own_page];
+    if (!page)
+        page = own_pages[own_page] = gpu_tex_new(OWN_PAGE, OWN_PAGE);
+    gpu_tex_upload(page, px, own_x, own_y, w, h);
     at[0] = own_x + 1, at[1] = own_y + 1;
-    known[i].round = own_round, known[i].written = s->written, known[i].where = where, known[i].x = at[0], known[i].y = at[1];
+    known[i].round = own_round, known[i].written = s->written, known[i].where = where, known[i].page = page, known[i].x = at[0], known[i].y = at[1];
     own_x += w, own_row = SDL_max(own_row, h);
-    return true;
+    return page;
 }
 
-/* The shadows of a frame, by the page their pictures are on: one draw for each page. */
-static struct { GpuTex *tex; Vertex *v; uint32_t n, cap; } shades[32];
-static int nshades;
 
 /* The picture laid down on the ground: each row as far along the sun's way as it is high above the foot. A house
  * stands on a line that rises to both sides, so it goes in strips, each with its own foot. */
@@ -676,7 +690,7 @@ static void cast_shadow(const SharpPic *p, float x0, float y0, float x1, float y
 {
     float along = world_now.v[8][0], away = world_now.v[8][1], zx = (x1 - x0) / (float)p->w, zy = (y1 - y0) / (float)p->h;
     GpuTex *tex = world_now.v[2][2] > 0.5f && p->snow ? p->snow : p->hd;
-    float tw = (float)tex->w * (tex == own_page ? 2 : 1), th = (float)tex->h * (tex == own_page ? 2 : 1);    /* the game's own pixels are half as fine */
+    float fine = p->key ? 1 : 2, tw = (float)tex->w * fine, th = (float)tex->h * fine;    /* the game's own pixels, which have no key, are half as fine */
     int k = 0, foot = 0;
     while (k < nshades && shades[k].tex != tex)
         k++;
@@ -722,7 +736,10 @@ static const SharpPic *plain_pic(GpuTex *tex, int x, int y, int w, int h, int ki
     static SharpPic p;
     static int16_t bottom[1024];
     int at[2];
-    if (!CASTS(kind) || w > (int)SDL_arraysize(bottom) || x < 0 || y < 0 || x + w > tex->w || y + h > tex->h || !throws_shadow(kind, w, h) || !own_place(tex->sheet, x, y, w, h, at))
+    if (!CASTS(kind) || w > (int)SDL_arraysize(bottom) || x < 0 || y < 0 || x + w > tex->w || y + h > tex->h || !throws_shadow(kind, w, h))
+        return NULL;
+    GpuTex *page = own_place(tex->sheet, x, y, w, h, at);
+    if (!page)
         return NULL;
     for (int c = 0; c < w; c++) {
         bottom[c] = -1;
@@ -730,7 +747,7 @@ static const SharpPic *plain_pic(GpuTex *tex, int x, int y, int w, int h, int ki
             if (tex->sheet->px[(y + r) * tex->w + x + c] >> 24 > 250)
                 bottom[c] = (int16_t)r;
     }
-    p = (SharpPic){.hd = own_page, .x = at[0] * 2, .y = at[1] * 2, .w = w, .h = h, .kind = kind, .bottom = bottom};
+    p = (SharpPic){.hd = page, .x = at[0] * 2, .y = at[1] * 2, .w = w, .h = h, .kind = kind, .bottom = bottom};
     return &p;
 }
 
@@ -1236,13 +1253,14 @@ static void add_sprite(GpuTex *target, GpuTex *tex, const Vertex *v, uint32_t n,
         own |= grid[i] == 1;
     int at[2];
     static Vertex moved[64];
-    if (own && n <= SDL_arraysize(moved) && own_place(tex->sheet, sx, sy, sw, sh, at)) {
+    GpuTex *page = own && n <= SDL_arraysize(moved) ? own_place(tex->sheet, sx, sy, sw, sh, at) : NULL;
+    if (page) {
         memcpy(moved, v, n * sizeof *v);
         for (uint32_t i = 0; i < n; i++) {
             moved[i].u = (moved[i].u * (float)tex->w + (float)(at[0] - sx)) / OWN_PAGE;
             moved[i].v = (moved[i].v * (float)tex->h + (float)(at[1] - sy)) / OWN_PAGE;
         }
-        v = moved, tex = own_page, sx = at[0], sy = at[1];
+        v = moved, tex = page, sx = at[0], sy = at[1];
     }
     if (own) {
         bring(tex);
@@ -1341,7 +1359,7 @@ void gpu_world_begin(GpuTex *target, GpuTex *glow, const GpuWorld *w)
     world_glow = glow;
     world_now = *w;
     world_frame++;
-    own_x = own_y = own_row = 0, own_round++;
+    own_page = own_x = own_y = own_row = 0, own_round++;
     nkept = 0;
     nshades = 0;
     last_drawn.target = NULL;
