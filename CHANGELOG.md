@@ -15,7 +15,11 @@ The first version of this fork, for the Mac.
 - Two players over the internet by exchanging a code, with voice chat, and
   saved games for two that go on with an invitation.
 - War and peace, also with computer players.
-- Computer players attack only towers they have found.
+- Computer players attack only towers they have found. They send scouts first
+  and judge your army by what the scouts have seen.
+- Computer players prefer towers close by, go home when the next one is too
+  strong, and differ in how patient they are.
+- Schools and leaping fish show where a fisher finds plenty.
 - The Dark Tribe as a computer opponent, also for two players together.
 - Autosave every ten minutes.
 - Carriers fetch goods in a more sensible order.

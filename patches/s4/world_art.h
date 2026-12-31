@@ -782,8 +782,8 @@ static GpuTex *make_atlas(void)
         {"........ddd.", "......dddsk.", "....dddssss.", "...ddssww...", ".dddsww.....", "dd.sw.......", "d...........", 0},
         {"d...........", "dd.dd.......", ".ddddddd....", "...sssdddd..", ".....wsssdd.", ".......wwsk.", ".........s..", 0},
     };
-    static const Ink fish_inks[] = {{'d', 14, 40, 62, 225}, {'s', 128, 186, 196, 225}, {0}};
-    static const Ink leap_inks[] = {{'d', 58, 92, 112, 255}, {'s', 150, 184, 196, 255}, {'w', 236, 246, 248, 255}, {'k', 16, 20, 24, 255}, {0}};
+    static const Ink fish_inks[] = {{'d', 84, 124, 142, 235}, {'s', 168, 206, 212, 235}, {0}};
+    static const Ink leap_inks[] = {{'d', 104, 140, 158, 255}, {'s', 192, 216, 224, 255}, {'w', 236, 246, 248, 255}, {'k', 16, 20, 24, 255}, {0}};
     for (int i = 0; i < 2; i++) {
         draw_art(ART_FISH + i, fish[i], fish_inks, false);
         draw_art(ART_LEAP + i, leap[i], leap_inks, false);

@@ -112,7 +112,12 @@ verschieden einstellen.
 - Einen Spielstand zu zweit könnt ihr mit einer Einladung fortsetzen.
 - Krieg und Frieden: Frieden anbieten oder Krieg erklären, auch bei
   Computergegnern.
-- Computergegner greifen nur Türme an, die sie gefunden haben.
+- Computergegner greifen nur Türme an, die sie gefunden haben. Vor einem Angriff
+  schicken sie Späher und schätzen deine Armee nach dem, was die gesehen haben.
+- Sie nehmen lieber Türme in der Nähe, gehen heim, wenn der nächste zu stark
+  ist, und sind verschieden geduldig.
+- Springen viele Fische im Wasser, lohnt sich dort eine Fischerhütte. Siehst du
+  keine, gibt es wenig zu fangen.
 - Das Dunkle Volk als Computergegner, auch zu zweit.
 - Das Spiel speichert alle zehn Minuten von selbst.
 - Träger holen Waren in einer sinnvolleren Reihenfolge.

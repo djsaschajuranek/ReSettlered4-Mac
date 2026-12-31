@@ -1118,6 +1118,45 @@ static void shore_things(float share)
     }
 }
 
+/* What fishers can still catch from the shore, in squares of FISH_SIDE cells. A row of them with each picture:
+ * the whole map is looked at anew every few seconds. */
+#define FISH_SIDE 8
+static uint16_t fishy[256][256];
+
+static void count_fish(void)
+{
+    static uint32_t row, map;
+    uint32_t n = shore_n, side = SDL_min(n / FISH_SIDE, 256), from = row, to = row + 1, fish = RD(TREASURE_PTR);
+    if (!side || !fish || RD(MAP_WIDTH) != n)
+        return;
+    if (map != shore_map || row >= side)
+        from = 0, to = map != shore_map ? side : 1, map = shore_map;
+    for (uint32_t r = from; r < to; r++)
+        for (uint32_t c = 0; c < side; c++) {
+            uint32_t sum = 0;
+            for (uint32_t k = 0; k < FISH_SIDE * FISH_SIDE; k++) {
+                uint32_t at = (r * FISH_SIDE + k / FISH_SIDE) * n + c * FISH_SIDE + k % FISH_SIDE, v = RB(fish + at);
+                if (v >= 1 && v <= 15 && shore[at] > 128 && shore[at] <= 128 + 22)
+                    sum += v;
+            }
+            fishy[r][c] = (uint16_t)sum;
+        }
+    row = to;
+}
+
+/* 0 none, 1 a few, 2 some, 3 plenty: the four squares around a place, about what a fisher's hut reaches */
+static int fish_at(float mx, float my)
+{
+    int cx, cy, sum = 0;
+    if (!cell_below(mx, my, &cx, &cy))
+        return 0;
+    int c = (cx + FISH_SIDE / 2) / FISH_SIDE, r = (cy + FISH_SIDE / 2) / FISH_SIDE;
+    for (int k = 0; k < 4; k++)
+        if (c - (k & 1) >= 0 && r - (k >> 1) >= 0 && c - (k & 1) < 256 && r - (k >> 1) < 256)
+            sum += fishy[r - (k >> 1)][c - (k & 1)];
+    return sum < 12 ? 0 : sum < 60 ? 1 : sum < 130 ? 2 : 3;
+}
+
 static void wonders_below(void);        /* world_surprise.h */
 
 static void on_the_water(void)
@@ -1134,35 +1173,50 @@ static void on_the_water(void)
             afloat(ART_FOAM + SDL_min(3, (int)(u * 3) + 1), x - wakes[i].dy * wide * (float)k, y + wakes[i].dx * wide * 0.7f * (float)k, k > 0, 0.75f + 0.45f * u, a);
         afloat(ART_FOAM + SDL_min(3, (int)(u * 5)), x, y, i & 1, 0.95f, (1 - u * 1.7f) * 0.9f);
     }
-    if (open > 0.05f && z >= 0.55f) {
+    if (open > 0.05f && z >= 0.42f) {
+        /* fish where a hut would live well: how many and how often one leaps tells how many are left */
+        static const float every[] = {0, 16, 6, 2.2f};
+        static const int shoal[] = {0, 2, 5, 9};
         int x0 = (int)floorf(-world.v[1][0] / z / 190), y0 = (int)floorf(-world.v[1][1] / z / 130);
         int nx = (int)(world.v[1][2] / z / 190) + 2, ny = (int)(world.v[1][3] / z / 130) + 2;
+        count_fish();
         for (int j = y0; j < y0 + ny; j++)
             for (int i = x0; i < x0 + nx; i++) {
                 uint32_t s = (uint32_t)(i * 4099 + j);
-                if (hash1(s, 81) > 0.80f)
-                    continue;
-                float mx = ((float)i + hash1(s, 82)) * 190, my = ((float)j + hash1(s, 83)) * 130, k = hash1(s, 84) * 40;
-                /* the whole round they swim lies in water */
-                if (deep_at(mx, my) < 30 || deep_at(mx, my) > 190 || deep_at(mx - 50, my) < 16 || deep_at(mx + 50, my) < 16 || seen_at(mx, my) < 1)
-                    continue;
-                int many = 2 + (int)(hash1(s, 85) * 3.9f);
-                for (int f = 0; f < many; f++) {
-                    float ph = t * (0.33f + 0.1f * hash1(s, 86)) + k - 0.24f * (float)f;
-                    float x = mx + 42 * sinf(ph), y = my + 13 * cosf(ph) + 8 * (float)(f % 3 - 1) + 2 * sinf(t * 1.3f + (float)f);
-                    afloat(ART_FISH + ((int)(t * 6 + (float)f) & 1), to_x(x), to_y(y), cosf(ph) < 0, 2.4f, 0.90f * open * (1 - 0.4f * night));
+                float mx = 0, my = 0;
+                int rich = 0;
+                for (uint32_t k = 0; k < 4 && !rich; k++) {
+                    mx = ((float)i + hash1(s + k * 77003, 82)) * 190, my = ((float)j + hash1(s + k * 77003, 83)) * 130;
+                    /* the whole round they swim lies in water */
+                    if (deep_at(mx, my) >= 30 && deep_at(mx, my) <= 90 && deep_at(mx - 50, my) >= 16 && deep_at(mx + 50, my) >= 16)
+                        rich = fish_at(mx, my);
                 }
-                /* now and then one leaps */
-                float beat = t / 13 + hash1(s, 87) * 5, part = (beat - floorf(beat)) * 13, side = (uint32_t)beat & 1 ? 1 : -1;
-                float jx = mx + 30 * (hash1(s + (uint32_t)beat, 88) - 0.5f), jy = my + 8;
+                /* the sea along the own coast is half seen at best, so any look at it will do */
+                float clear = open * ramp(seen_at(mx, my), 0.05f, 0.25f);
+                if (!rich || clear < 0.05f)
+                    continue;
+                float turn = hash1(s, 84) * 40;
+                for (int f = 0; f < shoal[rich] && z >= 0.55f; f++) {
+                    float ph = t * (0.33f + 0.1f * hash1(s, 86)) + turn - 0.24f * (float)f;
+                    float x = mx + 42 * sinf(ph), y = my + 13 * cosf(ph) + 8 * (float)(f % 3 - 1) + 2 * sinf(t * 1.3f + (float)f);
+                    afloat(ART_FISH + ((int)(t * 6 + (float)f) & 1), to_x(x), to_y(y), cosf(ph) < 0, 3.1f, 0.90f * open * ramp(seen_at(x, y), 0.05f, 0.25f) * (1 - 0.4f * night));
+                }
+                /* one leaps, and rings show where it left the water and fell back */
+                float beat = t / every[rich] + hash1(s, 87) * 5, part = (beat - floorf(beat)) * every[rich];
+                uint32_t leap = s + (uint32_t)beat;
+                float side = hash1(leap, 89) > 0.5f ? 1 : -1, jx = mx + 60 * (hash1(leap, 88) - 0.5f), jy = my + 8 + 16 * (hash1(leap, 90) - 0.5f);
+                clear = open * SDL_min(ramp(seen_at(jx - 15, jy), 0.05f, 0.25f), ramp(seen_at(jx + 15, jy), 0.05f, 0.25f));
                 if (part < 0.8f) {
                     float u = part / 0.8f;
-                    afloat(ART_LEAP + (u > 0.5f), to_x(jx + side * (u * 22 - 11)), to_y(jy - 90 * u * (1 - u)), side < 0, 2.4f, open);
+                    afloat(ART_LEAP + (u > 0.5f), to_x(jx + side * (u * 30 - 15)), to_y(jy - 110 * u * (1 - u)), side < 0, 4, clear);
                 }
                 for (int e = 0; e < 2; e++) {
                     float u = (part - 0.8f * (float)e) / 0.7f;
-                    if (u >= 0 && u < 1)
-                        afloat(ART_RING + (int)(u * 3), to_x(jx + side * (float)(e * 22 - 11)), to_y(jy + 2), false, 2.2f, (1 - u) * open);
+                    if (u < 0 || u >= 1)
+                        continue;
+                    float ex = to_x(jx + side * (float)(e * 30 - 15));
+                    afloat(ART_RING + (int)(u * 3), ex, to_y(jy + 2), false, 3.4f, (1 - u) * clear);
+                    afloat(ART_FOAM + SDL_min(3, (int)(u * 4)), ex, to_y(jy + 2 - 4 * (1 - u)), e, 0.6f, (1 - u) * clear);
                 }
             }
     }

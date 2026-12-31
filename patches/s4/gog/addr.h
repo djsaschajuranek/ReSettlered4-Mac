@@ -478,12 +478,18 @@
 #define FN_ATTACK_FIND 005038e0
 #define FN_ATTACK_FIND_ANY 0x5038e0u
 #define FN_ATTACK_TURN 00504020
+#define FN_ATTACK_NEAR 00503e60          /* (squad, how far, out: a tower's id) */
+#define FN_ATTACK_SEND 00503b00          /* (how many squads, 0 four of five), 1 in al: they march, ret 4 */
+#define FN_ATTACK_BACK 00503750          /* (player who attacked, how many squads), only while the attack waits, ret 8 */
 #define FN_ATTACK_ARRIVED 0x503cf0u     /* squads there, 0 none left, -1 on the way */
 #define FN_ATTACK_RELEASE 0x503d50u     /* sends the squads with an order home, ret 4 */
 #define FN_ATTACK_RESET 0x5037d0u
 #define ATTACK_AI 0x24u
 #define ATTACK_STATE 0x28u
 #define ATTACK_FIGHTERS 0x2cu
+#define ATTACK_NEXT 0x34u               /* the AI's clock from which it may attack again */
+#define ATTACK_CHANCE 0x38u             /* of 65536, every turn */
+#define ATTACK_TARGET 0x3cu             /* the tower's id */
 #define ATTACK_X 0x48u
 #define ATTACK_Y 0x4cu
 #define AI_FIGHTING_SQUADS 0xccu
@@ -493,8 +499,17 @@
 #define AI_TARGETS 0x5b0u               /* how many the attack chooses from */
 #define AI_TARGET_LISTS 0x420u          /* three lists, the count at +4 */
 #define AI_TARGET_LIST_SIZE 0x18cu
+#define ARMY_STRENGTH 0x7d89b0u         /* of all soldiers of a player, 88 bytes each */
+#define ARMY_SIZE 88u
+#define AI_TARGETS_FIRST 0x5c0u         /* 12 bytes each: the building's id, its uid, what the list is sorted by */
+/* each player's settings, the third a pointer to those of his attacks: dwords, 0 whether any, 1 the first after so many
+ * minutes, 2 how many of a hundred are raids by one squad, 3 and 4 the strength needed in percent of the enemy's */
+#define AI_SETTINGS 0x805f48u
+#define AI_SETTINGS_SIZE 380u
+#define AI_SETTINGS_ATTACK 8u
 #define SQUAD_MARCH 3u
-#define SQUAD_MEMBERS 0x10u             /* a list, the unit's id first */
+#define SQUAD_FIGHT 4u
+#define SQUAD_MEMBERS 0x10u             /* a list, the unit's id first, the next at +0x10 */
 #define MAP_OBJECTS 0x738a4cu
 #define OBJECT_BUILDING 0xcu
 #define MAP_SIZE 0x6829a8u
@@ -544,6 +559,7 @@
 #define FN_TOWER_BESIDE 0045f230
 #define FN_TOWER_NEAR 0045f320
 #define FN_ATTACK_CHECK 00503a90
+#define FN_ATTACK_CHECK_ANY 0x503a90u
 /* The players, 0x30 bytes each: people, color, name (wide string: text, length), who plays, takes part */
 #define PLAYER_COUNT 0x7d207cu
 #define PLAYER_SIZE 0x30u
@@ -624,6 +640,9 @@
 /* S4_Main: a byte for each cell (MAP_SIZE to a row), 4 dark land */
 #define FN_MAKE_DARK 0048f330            /* thiscall (x, y, a square or seven), without a look at the edges */
 #define LAND_FLAGS 0x681cf0u
+/* a byte for each cell, too: what is in the ground or the water. 1 to 15 fish are caught from land up to two cells
+ * away (f_004385c0), one less with each catch; from 0x10 on it is ore, by its high four bits */
+#define TREASURE_PTR 0x681e0cu
 #define LAND_DARK 4u
 #define CELL_W 0x18c38ff8u
 #define CELL_H 0x18c38ffcu

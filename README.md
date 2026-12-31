@@ -106,7 +106,12 @@ None of it changes the game's rules, so two players may set it differently.
   example by messenger. With voice chat (hold the **-** key).
 - A saved game for two can be continued with an invitation.
 - War and peace: offer peace, declare war, also with computer players.
-- Computer players attack only towers they have found.
+- Computer players attack only towers they have found. Before an attack they send
+  scouts and judge your army by what their men have seen.
+- They prefer towers close by, go home when the next one is too strong, and
+  differ in how patient they are.
+- Many leaping fish in the water: a good place for a fisher. No fish to be seen:
+  little to catch.
 - The Dark Tribe as a computer opponent, also for two players together.
 - Saves by itself every ten minutes.
 - Carriers fetch goods in a more sensible order.
