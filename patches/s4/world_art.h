@@ -1,6 +1,6 @@
 /* world.c: noise, and the little pictures of our own, drawn here as letters */
 #define ATLAS 1024
-#define ATLAS_HIGH 2000
+#define ATLAS_HIGH 2200
 typedef struct { int x, y, w, h; } Art;
 #define PET_ART 5                       /* a cat's or dog's pictures: four of its walk, one sitting */
 #define GHOSTS 6                        /* a ghost's hem in the wind, without a jump */
@@ -774,15 +774,15 @@ static GpuTex *make_atlas(void)
                 }
     }
     /* a fish under water, its tail to one side and the other, and one that leaps */
-    static const char *const fish[2][6] = {
-        {"d....sssss...", "dd.ssddddddss", ".dddddddddddd", "dd..dddddddd.", "......ddd....", 0},
-        {".....sssss...", "d..ssddddddss", "ddddddddddddd", "dd..dddddddd.", "d.....ddd....", 0},
+    static const char *const fish[2][8] = {
+        {"d........ddddd.....", "dd.....ddddddddd...", ".dd..ddddssssssddd.", "..ddddssssssgggsssd", ".dd..ddsssssssssss.", "dd.....ddsssssdd...", "d........dd........", 0},
+        {".........ddddd.....", ".d.....ddddddddd...", ".dd..ddddssssssddd.", "..ddddssssssgggsssd", "..d..ddsssssssssss.", ".dd....ddsssssdd...", ".........dd........", 0},
     };
     static const char *const leap[2][8] = {
         {"........ddd.", "......dddsk.", "....dddssss.", "...ddssww...", ".dddsww.....", "dd.sw.......", "d...........", 0},
         {"d...........", "dd.dd.......", ".ddddddd....", "...sssdddd..", ".....wsssdd.", ".......wwsk.", ".........s..", 0},
     };
-    static const Ink fish_inks[] = {{'d', 84, 124, 142, 235}, {'s', 168, 206, 212, 235}, {0}};
+    static const Ink fish_inks[] = {{'d', 24, 66, 90, 225}, {'s', 62, 122, 140, 225}, {'g', 158, 204, 208, 235}, {0}};
     static const Ink leap_inks[] = {{'d', 104, 140, 158, 255}, {'s', 192, 216, 224, 255}, {'w', 236, 246, 248, 255}, {'k', 16, 20, 24, 255}, {0}};
     for (int i = 0; i < 2; i++) {
         draw_art(ART_FISH + i, fish[i], fish_inks, false);

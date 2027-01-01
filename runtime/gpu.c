@@ -788,11 +788,8 @@ typedef struct { uint64_t hash, seen; GpuTex *tex; int w, h, n; const Plan *plan
 static const Pieces *pieces_of(const uint32_t *px, int page, int w, int h, const Plan *plan, bool frame)
 {
     static Pieces kept[PIECE_KINDS];
-    uint64_t v = 1469598103934665603ull ^ (uint64_t)(w * 4096 + h + (plan ? 1 << 30 : 0) + (frame ? 1 << 29 : 0));
+    uint64_t v = sharp_hash(px, page, w, h, 1469598103934665603ull ^ (uint64_t)(w * 4096 + h + (plan ? 1 << 30 : 0) + (frame ? 1 << 29 : 0)));
     int old = 0;
-    for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++)
-            v = (v ^ px[y * page + x]) * 1099511628211ull;
     for (int i = 0; i < PIECE_KINDS; i++) {
         if (kept[i].tex && kept[i].hash == v) {
             kept[i].seen = world_frame;
@@ -1116,7 +1113,7 @@ static void add_sprite(GpuTex *target, GpuTex *tex, const Vertex *v, uint32_t n,
     }
     int k = (sprite_now.kind == SPRITE_BUILDING || sprite_now.kind == SPRITE_TREE) && n == 6 && tex->sheet ? still_of(sprite_now.id, sw, sh) : -1;
     if (k < 0 && sprite_now.kind == SPRITE_BUILDING && n == 6 && tex->sheet)
-        k = still_of(sprite_now.id + 0x10000, sw, sh);
+        k = still_of(sprite_now.id ^ 0x80000000u, sw, sh);
     /* A tree keeps the picture it had first, as long as it is no other size: the wind is world.metal's, and
      * snow and bare boughs differ in every step of the game's own swaying. */
     bool kept_tree = k >= 0 && sprite_now.kind == SPRITE_TREE && (sprite_now.sway > 0 || world_now.v[2][2] > 0) && stills[k].pic &&
@@ -1530,7 +1527,7 @@ void gpu_world_pass(int which, GpuTex *target, GpuTex *const tex[5], const GpuWo
         d->more[i] = tex[i + 1] ? tex[i + 1] : white;
         d->more[i]->used_in = batch;
     }
-    d->extra = add_extra(w, 12);
+    d->extra = add_extra(w, WORLD_ROWS);
 }
 
 typedef struct { GpuTex *target, *src; int to[4], from[4]; uint32_t bgra; bool keyed; } Copy;
@@ -1682,7 +1679,7 @@ static void record(void)
                                  d->st.blend && patch_on(P_SMOOTH_FIGURES) ? 1.0f : 0.0f};
                 SDL_PushGPUFragmentUniformData(cmd, 0, mode, sizeof mode);
             } else if (d->how == DRAW_PASS) {
-                SDL_PushGPUFragmentUniformData(cmd, 0, extras + d->extra, 12 * sizeof *extras);
+                SDL_PushGPUFragmentUniformData(cmd, 0, extras + d->extra, WORLD_ROWS * sizeof *extras);
             } else if (d->how == DRAW_SPRITE) {
                 static struct { float own[7][4]; GpuWorld w; uint32_t tiles[SHARP_TILES]; } u;
                 memcpy(u.own, extras + d->extra, sizeof u.own);

@@ -196,6 +196,40 @@ static void tiles_round(const Pic *p, uint8_t *what)
         what[i] &= (uint8_t)~COVERED;
 }
 
+/* A yard in the middle of a flat roof is open to the sky: its grey stones among the yellow tiles are no roof. */
+static void open_yards(const Pic *p, const Plan *plan, uint8_t *what)
+{
+    const int w = p->pub.w, h = p->pub.h;
+    float *in = malloc((size_t)w * h * sizeof *in), *grey = malloc((size_t)w * h * sizeof *grey);
+    if (!in || !grey)
+        fatal("out of memory for a picture");
+    for (int j = 0; j < plan->n; j++) {
+        if (!lies_flat(plan, j))
+            continue;
+        float mean = 0, n = 0, tiles = 0, m = 0;
+        for (int i = 0; i < w * h; i++) {
+            float c[3];
+            unpack(p->px[i], c);
+            in[i] = what[i] == ROOF + j, grey[i] = (c[0] - c[2]) / (c[0] + c[1] + c[2] + 0.05f);
+            mean += in[i] * grey[i], n += in[i];
+        }
+        for (int i = 0; i < w * h; i++)
+            if (in[i] > 0 && grey[i] * n > mean)
+                tiles += grey[i], m++;
+        tiles /= fmaxf(m, 1);
+        if (tiles < 0.12f)
+            continue;
+        for (int i = 0; i < w * h; i++)
+            grey[i] = in[i] > 0 && grey[i] < 0.5f * tiles;
+        blur(in, w, h, 1, 2.5f, false);
+        blur(grey, w, h, 1, 2.5f, false);
+        for (int i = 0; i < w * h; i++)
+            if (what[i] == ROOF + j && in[i] > 0.97f && grey[i] > 0.5f)
+                what[i] = TOP_PART;
+    }
+    free(in), free(grey);
+}
+
 /* NULL without a plan; else what is what, with COVERED where nothing shines through */
 static uint8_t *house_snow(Pic *p)
 {
@@ -205,6 +239,8 @@ static uint8_t *house_snow(Pic *p)
         return NULL;
     uint8_t *what = house_parts(p, &plan, ox, oy), *ledge = malloc((size_t)W * H);
     tiles_round(p, what);
+    if (plan.joists || plan.inner)
+        open_yards(p, &plan, what);
     float *l = malloc((size_t)W * H * sizeof *l), *flat = malloc((size_t)W * H * sizeof *flat);
     /* the broad ones in the game's own pixels: a fourth of the work */
     float *low = calloc((size_t)w * p->pub.h, sizeof *low), *in = calloc((size_t)w * p->pub.h, sizeof *in), *all = calloc((size_t)w * p->pub.h, sizeof *all);

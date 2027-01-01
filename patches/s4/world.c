@@ -134,8 +134,15 @@ static void mill_picture(int mill, uint32_t info)
     }
 }
 
+/* world_places.h */
+static void spots_until(int row);
+static void home_tree(uint32_t o, uint32_t info);
+static void look_for_places(uint32_t map, uint32_t n);
+
 MOD_REPLACE(FN_OBJECT_INFO)
 {
+    if (main_view)
+        spots_until((int)RD(EBP - PASS_ROW));
     uint32_t id = ECX & 0xffff, o = id ? RD(MAP_OBJECTS + id * 4) : 0;
     MOD_ORIGINAL(FN_OBJECT_INFO);
     if (!main_view)
@@ -179,6 +186,8 @@ MOD_REPLACE(FN_OBJECT_INFO)
                        at_river(RD(MAP_CELLS), (int)(now.place & 0xffff), (int)(now.place >> 16) + 1);
     if (now.s.kind == SPRITE_TREE)
         now.s.sway = patch_on(P_NATURE) ? 2.4f : 0;
+    if (now.s.kind == SPRITE_TREE && patch_on(P_NATURE))
+        home_tree(o, EAX);
     if (now.s.kind == SPRITE_PLANT && patch_on(P_NATURE)) {
         /* a gust goes from field to field */
         now.s.sway = 2.4f, now.s.wave = 100 + (float)(now.place & 0xffff) * 0.35f - (float)(now.place >> 16) * 0.17f;
@@ -408,6 +417,19 @@ static void find_peaks(uint32_t map, uint32_t n)
     }
 }
 
+/* tells whether the water or the mountains changed, which they seldom do */
+static uint32_t shore_sum;
+static uint32_t ground_sum(uint32_t map, uint32_t n)
+{
+    const uint8_t *cell = MEM_PTR(map);
+    uint32_t sum = 1;
+    for (uint32_t i = 0; i < n * n; i++) {
+        uint32_t type = cell[i * 4 + 1];
+        sum += (is_sea(type) ? 1 : is_river(type) ? 2 : type >= 32 ? type : 0) * (i * 0x9e3779b1u | 1);
+    }
+    return sum;
+}
+
 /* distances to the nearest cell of the other kind, in the game's pixels, two for a step: 128 the shore */
 static void find_shore(uint32_t map, uint32_t n)
 {
@@ -421,7 +443,7 @@ static void find_shore(uint32_t map, uint32_t n)
         memset(wear, 0, (size_t)n * n);
         memset(burnt, 0, (size_t)n * n);
     }
-    shore_map = map;
+    shore_map = map, shore_sum = ground_sum(map, n);
     uint16_t *d = malloc((size_t)n * n * 2);
     bool *wet = malloc((size_t)n * n);
     if (!d || !wet)
@@ -580,10 +602,12 @@ static void draw_masks(void)
         lit_map = map, lit_n = n;
     }
     if (map != shore_map || n != shore_n || SDL_GetTicks() > shore_at + 30000) {
-        find_shore(map, n);
+        if (map != shore_map || n != shore_n || ground_sum(map, n) != shore_sum)
+            find_shore(map, n);
         find_wrecks(map, n);
         shore_at = SDL_GetTicks();
     }
+    look_for_places(map, n);
     /* an even row first, and a width that stays while the zoom changes a little: gpu_world_grid's net */
     int y0 = ((int)(-cam.y0 / cam.sy) - 2) & ~1, y1 = (int)(((float)view_h - cam.y0 - 150 * cam.lift) / cam.sy) + 2;
     int cols = ((int)((float)view_w / cam.sx) + 6 + 31) & ~31;    /* a row loses up to two at its right end */
@@ -663,7 +687,7 @@ static void set_time(void)
     rain = wet * (1 - ramp(winter, 0.3f, 0.7f));
     float snowing = wet * ramp(winter, 0.3f, 0.7f) + (patch_on(P_WEATHER) ? 0.25f * ramp(winter, 0.6f, 1) : 0);
 
-    float t = (float)((double)(SDL_GetTicks() % 3600000) / 1000);
+    float t = (float)((double)(SDL_GetTicks() % 14400000) / 1000);
     float bolt = 0, beat = fmodf(t, 11), when = 2 + 7 * hash1((uint32_t)(t / 11), 3);
     if (storm > 0.5f)
         bolt = SDL_max(0, 1 - fabsf(beat - when) * 9) + SDL_max(0, 0.75f - fabsf(beat - when - 0.25f) * 7);
@@ -711,6 +735,7 @@ static void set_time(void)
 
 #include "world_life.h"
 #include "world_surprise.h"
+#include "world_places.h"
 #include "world_sound.h"
 
 /* ---- each sprite as it is drawn ---- */
@@ -783,6 +808,9 @@ static void keep_none(void *args)
 
 MOD_REPLACE(FN_FLUSH_SPRITES)
 {
+    /* the pass ends: what stands below its last object */
+    if (main_view && RD(ESP) - OBJECT_PASS < OBJECT_PASS_SIZE)
+        spots_until(1 << 20);
     flushing = main_view ? 0 : -1;
     draw_later(keep_none, &(int){0}, sizeof(int));
     MOD_ORIGINAL(FN_FLUSH_SPRITES);
@@ -965,6 +993,7 @@ MOD_REPLACE(FN_DRAW_OBJECTS)
     last_tick = tick;
     read_camera();
     set_time();
+    homes_in_view();
     const int all[4] = {0, 0, w, h};
     /* The ground is dear and moves slowly: while the view stands still that of a moment ago will do. */
     static float ground_view[5];
@@ -993,12 +1022,13 @@ MOD_REPLACE(FN_DRAW_OBJECTS)
         fighting();
     }
     if (patch_on(P_NATURE))
-        ghosts(), wonders_among();
+        ghosts(), wonders_among(), sites_among();
     qsort(things, (size_t)nthings, sizeof *things, by_row);
     nature_sounds(world.v[4][2]);
     world.v[7][2] = ships_seen ? 1 : 0;
     ships_seen = false;
     life_clock += passed;
+    spots_begin();
     gpu_world_begin(back, glow, &world);
     draw_prints(passed);
     if (patch_on(P_NATURE))

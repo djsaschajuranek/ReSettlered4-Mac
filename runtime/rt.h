@@ -305,6 +305,8 @@ void weather_mix(float *out, int frames);                   /* added to what is 
 /* s4pics.c: the first pictures of a people's settlers (0 Romans, 1 Vikings, 2 Maya, 3 Dark Tribe, 4 Trojans) from the
  * player's copy and the carrier's colours, 565; NULL when they cannot be read, else to be freed (children.h) */
 uint8_t *settler_pictures(const char *game_dir, int people, uint32_t *n, uint8_t colours[512]);
+/* a ship or cart of a people seen from its right side, 0xaarrggbb, to be freed; NULL when it cannot be read */
+uint32_t *vehicle_picture(const char *game_dir, int people, int job, int *w, int *h);
 
 /* drawer.c: the thread that draws. run is called there with a copy of args, or at once without it. */
 bool draw_here(void);           /* false: leave a job */
@@ -356,7 +358,8 @@ typedef struct {
     int site;                   /* a building site: how high its picture is when it is done; 0 for others */
     float sails[5];             /* a windmill: where they turn (sharp_pic), all 0 when not known */
 } GpuSprite;
-typedef struct { float v[12][4]; } GpuWorld;    /* world.metal: World */
+#define WORLD_ROWS 18
+typedef struct { float v[WORLD_ROWS][4]; } GpuWorld;    /* world.metal: World */
 enum { WORLD_GROUND, WORLD_LIGHT, WORLD_COPY, WORLD_SNOWED, WORLD_SMALL, WORLD_PASSES };
 bool gpu_world(void);           /* a card with these shaders (Metal) */
 void gpu_world_begin(GpuTex *target, GpuTex *glow, const GpuWorld *w);

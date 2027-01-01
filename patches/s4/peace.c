@@ -593,8 +593,8 @@ static void start(void)
     if (from_save || (kind != GS_KIND_FREE && kind != GS_KIND_NETWORK))
         return;
     /* in the midst of any season; from the clock: the game's own generator starts
-     * from the same number every time */
-    uint32_t begin = (uint32_t)(SDL_GetPerformanceCounter() / 1000 % 4) * 1000 + 300;
+     * from the same number every time. The last digits also choose what the land bears (world_places.h). */
+    uint32_t roll = (uint32_t)(SDL_GetPerformanceCounter() / 1000), begin = roll % 4 * 1000 + 200 + roll / 4 % 200;
     if (kind == GS_KIND_FREE)
     {
         season = begin;

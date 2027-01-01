@@ -564,6 +564,8 @@
 #define PLAYER_COUNT 0x7d207cu
 #define PLAYER_SIZE 0x30u
 #define PLAYER_PEOPLE 0x7d19b4u
+#define PLAYER_START_X 4u                /* from there: the cell this player begins at; in the save, too */
+#define PLAYER_START_Y 8u
 /* The Dark Tribe's attack, thiscall, ret 8: 1 looks for a target among the players of a mask, 1 the first */
 #define FN_DARK_ATTACK_TURN 00502bc0
 #define DARK_ATTACK_FOES 0x2cu
@@ -603,6 +605,8 @@
 /* The living map (world.c). GfxEngine: the object pass (0 the main view, 1 the small one), the
  * queue of sprites with its count and flush, and the draw of one of its entries. */
 #define FN_DRAW_OBJECTS 18c11bb0
+#define OBJECT_PASS 0x18c11bb0u
+#define OBJECT_PASS_SIZE 0x3fa0u
 #define FN_QUEUE_SPRITE 18c0c510
 
 /* where f_18c0b5c0 (the frame's figures) and f_18c0bcb0 (kept pictures) unpack one into a cache page, where each
@@ -623,6 +627,9 @@
 #define EFFECT_BY 0x18c0bd2bu             /* and that one here, for an effect or an animal */
 #define OBJECT_DRAWS 0x18c09f30u          /* the function that draws an object there; a post comes from 0x18c0a2c0 */
 #define OBJECT_DRAWS_SIZE 0x390u
+#define OBJECT_DRAW_PTR 0x18c76740u       /* to that function, cdecl (light 0 to 0x3f, x and y in 16.16, info) */
+#define FOG_LIGHT 0x18c793dcu             /* the light for a cell's darkness: 8 bytes for each, 128 rows by 8 for a phase */
+#define FOG_PHASE 0x18ca11f8u
 #define FN_FLUSH_SPRITES 18c0c320
 #define FN_DRAW_SPRITE 18c03df0
 #define SPRITE_QUEUE_N 0x18c40e58u
@@ -656,6 +663,18 @@
 #define HEIGHT_FACTOR 0x18c3a508u
 /* S4_Main: the picture of an object (ECX its number, EAX an SGfxObjectInfo), and the objects */
 #define FN_OBJECT_INFO 00476d00
+/* of that info: a second picture, how it is drawn (0x10 a thing that stays), whether at all */
+#define INFO_OVER 0x16u
+#define INFO_KIND 0x2c8u
+#define INFO_SHOWN 0x2cau
+/* any picture of the scenery, set 5 of Gfx: thiscall (info, job, frame, direction from 1), ret 16; its frames (job), ret 4 */
+#define GFX_MANAGER 0xa32a1cu
+#define SCENERY_SET (-25)                /* for vehicle_picture, which counts from set 30 */
+#define FN_SCENERY_PICTURE 0x5864e0u
+#define FN_SCENERY_FRAMES 0x5860c0u
+#define TREE_FRAME 0x24u
+#define TREE_JOB 0x26u                   /* 11 for each kind: 4 on full grown, two below it young, above it felled */
+#define TREE_STATE 0x49                 /* 3: full-grown */
 #define VT_TREE 0x5c2e44u
 #define VT_DECO 0x5c25a4u
 #define VT_PILE 0x5c3a80u
@@ -663,6 +682,9 @@
 #define VT_LAND_ANIMAL 0x5c3558u
 #define VT_BUILDING 0x5c464cu
 #define VT_PLANT 0x5c2a5cu
+#define VT_HIVE 0x5c27c4u
+#define VT_MUSHROOM 0x5c2910u
+#define VT_SHADOW_HERB 0x5c2ba8u
 #define VT_STONE 0x5c2cf4u
 /* CFerryShip, CShip, CTransportShip, CWarShip and its four peoples */
 #define VT_SHIPS {0x5ca328u, 0x5ca4e4u, 0x5ca698u, 0x5cb250u, 0x5cb34cu, 0x5cb448u, 0x5cb544u, 0x5cb640u}

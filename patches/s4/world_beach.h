@@ -1,223 +1,128 @@
-/* world.c: what lies and lives on the sea's beach. A ship's hull is worked out in space, so that its planks and ribs
- * keep the map's perspective: seen from the south, 60 degrees from above, in light from the left. */
+/* world.c: what lies and lives on the sea's beach. A wreck is one of the game's own ships from the player's copy, its
+ * mast broken, holed, weathered, heeled over and half under water. */
 
-typedef struct { float x, y, z; } Point;
-typedef struct { uint32_t *px; float *deep; int w, h; float cx, base; bool snow; } Hulk;
+typedef struct { int16_t x, y; } Corner;        /* on the ship's picture; a shape ends at x < 0 */
+typedef struct {
+    int people, job;
+    Corner gone[3][13];                         /* sail, crew and what else is no longer there */
+    Corner mast[8], inside[14], hole[9];        /* what is left of the mast; the hull's inside; the hole in her side */
+    int x0, cut;                                /* the part of the picture; from cut on it is the same once more, mirrored */
+    float heel, water, bow;                     /* degrees; where the water stands at the stern and the bow, 0 her top, 1 her keel */
+    bool turned;                                /* the high end is on the picture's left */
+} Wreck;
 
-static Point turned(Point p, float roll, float pitch, float yaw)
+static const Wreck wreck_kinds[] = {
+    {1, 1, {{{56, 0}, {272, 0}, {272, 118}, {250, 136}, {212, 140}, {196, 128}, {182, 142}, {170, 152}, {155, 158}, {150, 150}, {150, 100}, {56, 107}, {-1, 0}},
+            {{46, 90}, {68, 90}, {68, 146}, {46, 142}, {-1, 0}}, {{92, 80}, {104, 80}, {104, 119}, {153, 119}, {153, 151}, {92, 151}, {-1, 0}}},
+     {{155, 72}, {158, 66}, {161, 74}, {163, 70}, {163, 140}, {155, 140}, {-1, 0}},
+     {{16, 114}, {60, 106}, {120, 104}, {180, 104}, {240, 107}, {284, 122}, {288, 131}, {240, 146}, {180, 152}, {120, 151}, {60, 143}, {18, 126}, {-1, 0}},
+     {{168, 154}, {196, 152}, {214, 155}, {222, 166}, {210, 176}, {186, 178}, {172, 170}, {-1, 0}}, 0, 9999, 9, 0.80f, 0.71f, false},
+    {2, 19, {{{100, 0}, {300, 0}, {300, 152}, {255, 152}, {249, 138}, {248, 133}, {236, 133}, {226, 123}, {212, 116}, {196, 109}, {186, 103}, {100, 103}, {-1, 0}}, {{-1, 0}}, {{-1, 0}}},
+     {{181, 64}, {184, 58}, {188, 66}, {188, 112}, {181, 112}, {-1, 0}},
+     {{190, 105}, {205, 109}, {226, 118}, {247, 131}, {247, 140}, {230, 134}, {-1, 0}},
+     {{96, 163}, {128, 163}, {150, 166}, {148, 174}, {110, 172}, {-1, 0}}, 0, 9999, -11, 0.86f, 0.80f, true},
+    /* a rowing boat: one end of a Maya ship's float, twice */
+    {2, 10, {{{0, 0}, {80, 0}, {80, 206}, {60, 207}, {40, 211}, {20, 217}, {0, 217}, {-1, 0}}, {{-1, 0}}, {{-1, 0}}},
+     {{-1, 0}}, {{-1, 0}}, {{-1, 0}}, 22, 77, 5, 2, 2, false},
+};
+static float wreck_water[SDL_arraysize(wreck_kinds)];   /* the waterline below the picture's middle, in its dots */
+
+static bool inside_shape(const Corner *c, float x, float y)
 {
-    float c = cosf(roll), s = sinf(roll);
-    p = (Point){p.x, p.y * c - p.z * s, p.y * s + p.z * c};
-    c = cosf(pitch), s = sinf(pitch);
-    p = (Point){p.x * c - p.z * s, p.y, p.x * s + p.z * c};
-    c = cosf(yaw), s = sinf(yaw);
-    return (Point){p.x * c - p.y * s, p.x * s + p.y * c, p.z};
+    bool in = false;
+    int n = 0;
+    while (c[n].x >= 0)
+        n++;
+    for (int i = 0, j = n - 1; i < n; j = i++)
+        if ((c[i].y > y) != (c[j].y > y) && x < (float)(c[j].x - c[i].x) * (y - (float)c[i].y) / (float)(c[j].y - c[i].y) + (float)c[i].x)
+            in = !in;
+    return in;
 }
 
-/* a speck of the hulk, with its colour and which way it looks; what is below the ground is not seen */
-static void hulk_speck(Hulk *o, Point p, Point n, const float c[3], int side)
+/* the ship's picture as a wreck, before she heels over */
+static uint32_t wreck_dot(const Wreck *k, const uint32_t *from, int w, int h, int x, int y)
 {
-    if (p.z < 0)
+    if (x < 0 || y < 0 || x >= w || y >= h)
+        return 0;
+    if (x >= k->cut)
+        x = 2 * k->cut - 1 - x;
+    if (x < k->x0)
+        return 0;
+    uint32_t c = from[y * w + x];
+    float px = (float)x + 0.5f, py = (float)y + 0.5f, r = (float)(c >> 16 & 255) / 255, g = (float)(c >> 8 & 255) / 255, b = (float)(c & 255) / 255;
+    bool in = inside_shape(k->inside, px, py), gone = c >> 24 < 255;
+    for (int i = 0; i < 3 && !gone; i++)
+        gone = inside_shape(k->gone[i], px, py) && !inside_shape(k->mast, px, py);
+    if (gone && !in)
+        return 0;
+    if (gone) {
+        float t = 0.75f + 0.5f * hash1((uint32_t)(y / 5 * 31 + x / 23), 5) - (y % 5 ? 0 : 0.35f) + 0.18f * (hash1((uint32_t)(y * 977 + x / 3), 6) - 0.5f);
+        r = 0.27f * t, g = 0.17f * t, b = 0.10f * t;
+    } else if (inside_shape(k->hole, px, py) && hash1((uint32_t)(y / 4 * 17 + x / 4), 9) > 0.10f) {
+        int rib = (x + y / 6) % 17;
+        float t = !inside_shape(k->hole, px, py - 1) ? 0.18f : rib < 2 ? 0.9f : rib < 4 ? 0.6f : 0.28f;
+        r = 0.38f * t, g = 0.24f * t, b = 0.14f * t;
+    }
+    float grey = 0.38f * (r + g + b) / 3;
+    return 0xff000000u | (uint32_t)((0.62f * b + grey) * 0.90f * 255) << 16 | (uint32_t)((0.62f * g + grey) * 0.95f * 255) << 8 | (uint32_t)((0.62f * r + grey) * 0.98f * 255);
+}
+
+static uint32_t blended(uint32_t c, float share, float r, float g, float b, float alpha)
+{
+    float q = 1 - share;
+    return rgba((float)(c & 255) / 255 * q + r * share, (float)(c >> 8 & 255) / 255 * q + g * share, (float)(c >> 16 & 255) / 255 * q + b * share, (int)(alpha * 255));
+}
+
+static void draw_wreck(int id, int which)
+{
+    const Wreck *k = &wreck_kinds[which];
+    int w = 0, h = 0;
+    uint32_t *from = vehicle_picture(opt.game_dir, k->people, k->job, &w, &h);
+    int W = w + h / 2, H = h + w / 2, x0 = W, x1 = -1, y0 = H, y1 = -1;
+    uint32_t *to = from ? calloc((size_t)W * (size_t)H, 4) : NULL;
+    if (!to) {
+        rt_log("no wrecks of people %d: its ship's picture cannot be read", k->people);
+        free(from);
         return;
-    int x = (int)floorf(o->cx + p.x), y = (int)floorf(o->base + p.y * 0.5f - p.z * 0.86f);
-    int sx = (int)floorf(o->cx + p.x + p.z * 0.55f), sy = (int)floorf(o->base + p.y * 0.5f);
-    float deep = p.y * 0.86f + p.z * 0.5f;
-    if (sx >= 0 && sy >= 0 && sx < o->w && sy < o->h && !o->px[sy * ATLAS + sx])
-        o->px[sy * ATLAS + sx] = 84u << 24;
-    if (n.y * 0.86f + n.z * 0.5f < 0)
-        n = (Point){-n.x, -n.y, -n.z};
-    float light = 0.52f + 0.62f * SDL_max(0, -0.62f * n.x + 0.18f * n.y + 0.76f * n.z) - (side < 0 ? 0.16f : 0);
-    /* wet and green near the water */
-    float wet = SDL_clamp(1 - p.z / 9, 0, 1), to[3] = {c[0] * light, c[1] * light, c[2] * light};
-    to[0] *= 1 - 0.55f * wet, to[1] *= 1 - 0.36f * wet, to[2] *= 1 - 0.50f * wet;
-    if (o->snow && n.z > 0.56f && p.z > 5)
-        to[0] = 0.86f, to[1] = 0.91f, to[2] = 0.98f;
-    for (int j = 0; j < 2; j++)
-        for (int i = 0; i < 2; i++) {
-            if (x + i < 0 || y + j < 0 || x + i >= o->w || y + j >= o->h || (deep <= o->deep[(y + j) * o->w + x + i] && o->px[(y + j) * ATLAS + x + i] >> 24 == 255))
-                continue;
-            o->deep[(y + j) * o->w + x + i] = deep;
-            o->px[(y + j) * ATLAS + x + i] = rgba(SDL_min(to[0], 1), SDL_min(to[1], 1), SDL_min(to[2], 1), 255);
+    }
+    float s = sinf(k->heel * 0.0174533f), c = cosf(k->heel * 0.0174533f);
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            float dx = (float)(x - W / 2) + 0.5f, dy = (float)(y - H / 2) + 0.5f;
+            uint32_t *p = &to[y * W + (k->turned ? W - 1 - x : x)];
+            *p = wreck_dot(k, from, w, h, (int)floorf(dx * c - dy * s + (float)w / 2), (int)floorf(dx * s + dy * c + (float)h / 2));
+            if (*p)
+                x0 = SDL_min(x0, (int)(p - to) % W), x1 = SDL_max(x1, (int)(p - to) % W), y0 = SDL_min(y0, y), y1 = SDL_max(y1, y);
         }
-}
-
-/* a round beam from a to b */
-static void hulk_beam(Hulk *o, Point a, Point b, float r, float thin, const float c[3], uint32_t seed)
-{
-    float dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, far = SDL_max(sqrtf(dx * dx + dy * dy + dz * dz), 0.01f);
-    Point u = {dy / far, -dx / far, 0}, v;
-    float flat = sqrtf(u.x * u.x + u.y * u.y);
-    if (flat < 0.05f)
-        u = (Point){1, 0, 0}, flat = 1;
-    u.x /= flat, u.y /= flat;
-    v = (Point){(dy * u.z - dz * u.y) / far, (dz * u.x - dx * u.z) / far, (dx * u.y - dy * u.x) / far};
-    for (int i = 0; i <= (int)(far * 2); i++) {
-        float t = (float)i / (far * 2), k = r * (1 - thin * t);
-        for (int j = 0; j < 20; j++) {
-            float w = (float)j * 0.31416f, s = sinf(w), q = cosf(w), tone = 0.82f + 0.36f * hash1((uint32_t)(j / 3), seed) - (hash1((uint32_t)(j / 2 * 97 + i / 9), seed + 1) < 0.16f ? 0.25f : 0);
-            Point n = {u.x * s + v.x * q, u.y * s + v.y * q, u.z * s + v.z * q};
-            hulk_speck(o, (Point){a.x + dx * t + n.x * k, a.y + dy * t + n.y * k, a.z + dz * t + n.z * k}, n, (float[3]){c[0] * tone, c[1] * tone, c[2] * tone}, 1);
+    free(from);
+    w = x1 - x0 + 1, h = y1 - y0 + 1;
+    if (x1 < 0 || w > 400 || h > 400) {         /* not the picture of a ship */
+        free(to);
+        return;
+    }
+    wreck_water[which] = (float)h * ((k->water + k->bow) / 2 - 0.5f);
+    for (int snow = 0; snow < 2; snow++) {
+        uint32_t *px = new_art(id + snow, w, h);
+        for (int x = 0; x < w; x++) {
+            float line = (float)h * (k->water + (k->bow - k->water) * (float)x / (float)w) + 1.6f * sinf((float)x * 0.21f) + 1.2f * sinf((float)x * 0.083f + 1);
+            int thick = 2 + (int)(3 * hash1((uint32_t)x / 3, 12)), left = 0;
+            for (int y = 0; y < h; y++) {
+                uint32_t dot = to[(y + y0) * W + x + x0];
+                float d = (float)y - line;
+                /* snow on every edge that looks up */
+                if (!dot)
+                    left = thick;
+                else if (snow && left-- > 0 && d < -4)
+                    dot = left ? rgba(0.87f, 0.91f, 0.97f, 255) : rgba(0.69f, 0.76f, 0.87f, 255);
+                if (dot && d > 0)
+                    dot = blended(dot, 0.55f, 0.08f, 0.27f, 0.34f, 0.59f * SDL_max(1 - d / 22, 0));        /* under water */
+                else if (dot && d > -16)
+                    dot = blended(dot, 0.36f * (1 + d / 16), 0.05f, 0.10f, 0.06f, 1);           /* wet, and green */
+                px[y * ATLAS + x] = dot;
+            }
         }
     }
-}
-
-typedef struct { float length, wide, deep, roll, pitch, yaw, sunk, from, to, decay; int planks, ribs; float wood[3]; } Shape;
-
-/* a place on the hull: along 0 at the stern, 1 at the bow; round -1 to 1 from rail to rail; in: how far inside */
-static Point hull_at(const Shape *s, float along, float round, float in)
-{
-    float e = 2 * along - 1, full = e > 0 ? 1 - powf(e, 2.3f) : 1 - 0.62f * powf(-e, 3.5f), a = round * 1.5f;
-    float half = SDL_max(0, s->wide * full - in), keel = s->deep * (e > 0 ? 0.55f * powf(e, 5) : 0.20f * powf(-e, 5)), rail = s->deep * (1 + 0.42f * e * e);
-    return (Point){e * s->length / 2 + (e > 0 ? 0.10f * s->length * e * e * (1 - cosf(a)) : 0), half * powf(fabsf(sinf(a)), 0.8f) * (a < 0 ? -1 : 1), keel + in + (rail - keel - in) * (1 - cosf(a)) / 0.93f};
-}
-
-static void draw_hulk(Hulk *o, const Shape *s, uint32_t seed)
-{
-#define SET(p) (p = turned(p, s->roll, s->pitch, s->yaw), p.z -= s->sunk)
-    int nu = (int)(s->length * 2.4f), nv = (int)((s->wide + s->deep) * 5);
-    for (int i = 0; i <= nu; i++)
-        for (int j = 0; j <= nv; j++) {
-            float along = (float)i / (float)nu, round = (float)j / (float)nv * 2 - 1, at = (round + 1) / 2 * (float)s->planks;
-            int plank = SDL_min((int)at, s->planks - 1), piece = (int)(along * 5 + hash1((uint32_t)plank, seed) * 3);
-            uint32_t own = (uint32_t)(plank * 41 + piece);
-            /* the upper planks went first, and most where she broke */
-            float torn = s->decay * (0.25f + 1.1f * fabsf(round) * fabsf(round)) + (s->to < 0.97f ? 14 * SDL_max(0, along - s->to + 0.10f) : 0) + (s->from > 0.03f ? 17 * SDL_max(0, s->from + 0.08f - along) : 0);
-            float ragged = 0.012f * (hash1(own * 3 + (uint32_t)(at * 6), seed + 4) - 0.5f);
-            if (s->decay > 0 && (hash1(own, seed + 1) < torn || along + ragged > s->to || along + ragged < s->from))
-                continue;
-            Point p = hull_at(s, along, round, 0), q = hull_at(s, along + 0.01f, round, 0), r = hull_at(s, along, round + 0.02f, 0);
-            SET(p), SET(q), SET(r);
-            Point a = {q.x - p.x, q.y - p.y, q.z - p.z}, b = {r.x - p.x, r.y - p.y, r.z - p.z}, n = {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
-            float len = SDL_max(sqrtf(n.x * n.x + n.y * n.y + n.z * n.z), 1e-5f);
-            n = (Point){-n.x / len, -n.y / len, -n.z / len};
-            float seam = at - floorf(at), tone = 0.80f + 0.36f * hash1(own, seed + 2) + 0.14f * (hash1((uint32_t)(at * 5) * 7 + (uint32_t)(along * 30), seed + 3) - 0.5f);
-            if (seam < 0.17f)
-                tone *= 0.48f;
-            else if (seam > 0.80f)
-                tone *= 1.14f;
-            float joint = along * 5 + hash1((uint32_t)plank, seed) * 3;
-            if (joint - floorf(joint) < 0.03f)
-                tone *= 0.55f;
-            hulk_speck(o, p, n, (float[3]){s->wood[0] * tone, s->wood[1] * tone, s->wood[2] * tone}, n.y * 0.86f + n.z * 0.5f < 0 ? -1 : 1);
-        }
-    /* ribs from rail to rail, some broken off */
-    float rib[3] = {s->wood[0] * 0.86f, s->wood[1] * 0.84f, s->wood[2] * 0.80f}, thick = s->decay > 0 ? 2.1f : 0.9f;
-    for (int k = 0; k < s->ribs; k++) {
-        float along = 0.09f + 0.84f * ((float)k + 0.5f) / (float)s->ribs, ends[2] = {-1.10f, 1.10f};
-        if (along < s->from - 0.10f || along > s->to + 0.16f)
-            continue;
-        for (int e = 0; e < 2 && s->decay > 0; e++)
-            ends[e] *= 1 - 0.55f * powf(hash1((uint32_t)(k * 2 + e), seed + 6), 2.5f);
-        Point was = {0};
-        for (int i = 0; i <= 22; i++) {
-            Point p = hull_at(s, along, ends[0] + (ends[1] - ends[0]) * (float)i / 22, thick);
-            SET(p);
-            if (i)
-                hulk_beam(o, was, p, thick, 0, rib, seed + 20 + (uint32_t)k);
-            was = p;
-        }
-    }
-    /* the keel, and up the stem */
-    Point was = {0};
-    for (int i = 0; i <= 30; i++) {
-        float along = SDL_max(s->from - 0.08f, 0) + (SDL_min(s->to + 0.12f, 1) - SDL_max(s->from - 0.08f, 0)) * (float)i / 30;
-        Point p = hull_at(s, along, 0, -thick);
-        SET(p);
-        if (i)
-            hulk_beam(o, was, p, thick * 1.2f, 0, rib, seed + 50);
-        was = p;
-    }
-    if (s->to > 0.97f) {
-        for (int i = 0; i <= 12; i++) {
-            Point p = hull_at(s, 1, (float)i / 12, 0);
-            p.y = 0, p.z += (float)i * 0.35f;
-            SET(p);
-            if (i)
-                hulk_beam(o, was, p, thick * 1.4f, 0, rib, seed + 51);
-            was = p;
-        }
-    }
-#undef SET
-}
-
-static Hulk hulk_new(int id, int w, int h, float cx, float base, bool snow)
-{
-    Hulk o = {new_art(id, w, h), malloc((size_t)w * (size_t)h * sizeof(float)), w, h, cx, base, snow};
-    if (!o.deep)
-        fatal("out of memory for a wreck");
-    return o;
-}
-
-/* a dark line round it, as the game's own pictures have */
-static void hulk_done(Hulk *o)
-{
-    for (int y = 0; y < o->h; y++)
-        for (int x = 0; x < o->w; x++) {
-            uint32_t *p = &o->px[y * ATLAS + x], c = *p;
-            if (c >> 24 != 255)
-                continue;
-            bool rim = !x || !y || x == o->w - 1 || y == o->h - 1 || p[-1] >> 24 < 255 || p[1] >> 24 < 255 || p[-ATLAS] >> 24 < 255 || p[ATLAS] >> 24 < 255;
-            if (rim)
-                o->deep[y * o->w + x] = -9e9f;
-        }
-    for (int i = 0; i < o->w * o->h; i++) {
-        uint32_t *p = &o->px[i / o->w * ATLAS + i % o->w], c = *p;
-        if (c >> 24 == 255 && o->deep[i] < -8e9f)
-            *p = 0xff000000u | (c >> 16 & 255) * 45 / 100 << 16 | (c >> 8 & 255) * 45 / 100 << 8 | (c & 255) * 45 / 100;
-    }
-    free(o->deep);
-}
-
-/* canvas in rags from a yard down */
-static void rags(Hulk *o, Point a, Point b, float down, uint32_t seed)
-{
-    for (int i = 0; i <= 90; i++) {
-        float t = (float)i / 90, end = down * (0.35f + 0.65f * hash1((uint32_t)(i / 7), seed)) * (0.8f + 0.2f * sinf((float)i * 0.9f));
-        for (float k = 0; k < end; k += 0.45f) {
-            if (hash1((uint32_t)(i / 6 * 31 + (int)(k / 5)), seed + 1) < 0.12f)
-                continue;
-            float fold = sinf((float)i * 0.42f + k * 0.06f), tone = 0.86f + 0.14f * fold;
-            hulk_speck(o, (Point){a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t + 2.5f * fold + 0.15f * k, a.z + (b.z - a.z) * t - k}, (Point){-0.4f * fold, 0.8f, 0.4f}, (float[3]){0.94f * tone, 0.86f * tone, 0.70f * tone}, 1);
-        }
-    }
-}
-
-static void draw_wreck(int id, int which, bool snow)
-{
-    static const float grey[3] = {0.66f, 0.50f, 0.35f};
-    Hulk o;
-    if (!which) {
-        /* she lies on her side, the bow whole, open towards the stern */
-        o = hulk_new(id, 250, 156, 118, 104, snow);
-        Shape s = {188, 34, 40, 0.62f, 0.10f, -0.22f, 4, 0.16f, 1, 0.34f, 15, 13, {0.62f, 0.44f, 0.28f}};
-        draw_hulk(&o, &s, 4711);
-        Point foot = turned((Point){8, 0, 6}, 0.62f, 0.10f, -0.22f), top = turned((Point){20, 0, 100}, 0.62f, 0.10f, -0.22f), l = turned((Point){-20, -12, 68}, 0.62f, 0.10f, -0.22f), r = turned((Point){54, 12, 76}, 0.62f, 0.10f, -0.22f);
-        hulk_beam(&o, foot, top, 3.4f, 0.3f, grey, 1);
-        hulk_beam(&o, l, r, 1.8f, 0.1f, grey, 2);
-        rags(&o, l, r, 40, 7);
-    } else {
-        /* only her ribs are left, and some planks low down */
-        o = hulk_new(id, 224, 120, 112, 82, snow);
-        Shape s = {176, 32, 40, -0.16f, -0.05f, 0.30f, 9, 0.05f, 0.96f, 0.80f, 13, 12, {0.56f, 0.45f, 0.33f}};
-        draw_hulk(&o, &s, 815);
-        hulk_beam(&o, (Point){-74, 26, 0}, (Point){-24, 48, 4}, 2.6f, 0.2f, grey, 3);
-    }
-    hulk_done(&o);
-}
-
-static void draw_boat(int id, bool snow)
-{
-    Hulk o = hulk_new(id, 84, 52, 42, 34, snow);
-    Shape s = {66, 13, 12, 0.20f, 0.02f, -0.34f, 1, 0, 1, 0, 9, 7, {0.70f, 0.40f, 0.20f}};
-    draw_hulk(&o, &s, 99);
-    static const float pale[3] = {0.86f, 0.64f, 0.38f};
-    for (int k = -1; k < 2; k++) {
-        Point a = turned((Point){(float)k * 15, -11, 9}, 0.20f, 0.02f, -0.34f), b = turned((Point){(float)k * 15, 11, 9}, 0.20f, 0.02f, -0.34f);
-        for (int j = 0; j < 4; j++)
-            hulk_beam(&o, (Point){a.x + (float)j, a.y, a.z}, (Point){b.x + (float)j, b.y, b.z}, 0.8f, 0, pale, 5);
-    }
-    hulk_beam(&o, (Point){-26, 8, 11}, (Point){22, 14, 9}, 0.9f, 0, pale, 6);
-    hulk_done(&o);
+    free(to);
 }
 
 /* kelp the last high tide left: brown and green ribbons in a heap */
@@ -273,10 +178,9 @@ static void draw_beach(void)
     }
     for (int i = 0; i < 2; i++) {
         draw_art(ART_TURTLE + i, turtle[i], turtle_inks, true);
-        draw_boat(ART_BOAT + i, i);
-        for (int k = 0; k < 2; k++)
-            draw_wreck(ART_WRECK + i * 2 + k, i, k);
+        draw_wreck(ART_WRECK + i * 2, i);
     }
+    draw_wreck(ART_BOAT, 2);
     draw_art(ART_CARGO, barrel, barrel_inks, true);
     draw_art(ART_CARGO + 1, crate, crate_inks, true);
     draw_art(ART_CARGO + 2, bottle, bottle_inks, false);

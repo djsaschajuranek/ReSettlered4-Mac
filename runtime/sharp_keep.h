@@ -62,6 +62,15 @@ static void kept_open(void)
             break;
         kept_note(h.key, kept_end + (int64_t)sizeof h, h.packed, h.raw);
     }
+    /* full: begun anew, or nothing would ever be added to it */
+    if (nkept >= KEPT_SLOTS / 2) {
+        memset(kept, 0, KEPT_SLOTS * sizeof *kept);
+        nkept = 0, kept_end = 8;
+        if (ftruncate(f, 8)) {
+            close(f);
+            return;
+        }
+    }
     kept_file = f;
     rt_log("sharp_pixels: %u pictures kept, %lld MB", nkept, (long long)(kept_end >> 20));
 }

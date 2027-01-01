@@ -23,6 +23,9 @@ The first version of this fork, for the Mac.
 - The Dark Tribe as a computer opponent, also for two players together.
 - Autosave every ten minutes.
 - Carriers fetch goods in a more sensible order.
+- Stranded ships and boats drawn from the game's own ships.
+- Every people's start looks like its own land, with its trees, flowers and ground, and each map bears other old places:
+  a castle ruin on a cliff, a lighthouse, a colossus, columns, stone circles and more. For the eye only.
 - More frames a second far out.
 - `tools/mac-app.sh` builds an app from GOG's installer in one step.
 

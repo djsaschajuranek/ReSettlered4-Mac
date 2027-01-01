@@ -25,3 +25,10 @@ and Setup takes the closest; their rock, moss and gold are the noise
 textures of `runtime/ui.c`, made the same way. To change the logo, change
 the script and run it (it needs Pillow); the build only reads the PNG
 files.
+
+# The pictures in `world/`
+
+`ruin.pic`, a castle ruin on a cliff, and `rock.pic`, the lighthouse's rock,
+are the project's own work, modelled and rendered in Blender, under its
+license. Width and height as two bytes each, 256 colours as RGBA, a byte for
+each dot, half a pixel of the game wide.

@@ -375,6 +375,17 @@ switch it differently.
   they lie comes from the map, so both players see the same.
 - Ghosts in the desert (`ghosts` in `world_life.h`) stand for 9 seconds, glide
   on for 13 and stand again. They are only drawn and know nothing of the game.
+- The peoples' land and the old places (`world_places.h`): the players' starts
+  come from the game's records, which are in the save; where the places lie
+  follows from them, `season_start()` and the land's types, never from what
+  stands there now, so both players and a loaded game have the same. Single
+  pictures are the game's scenery, drawn by its own function in the object
+  pass before the row below; a tree only gets another picture. The ruin and
+  the lighthouse's rock are the project's own (`assets/world`, 256 colours and
+  a byte a dot), the lighthouse and the colossus the player's. Whatever is
+  built there hides them, and no picture is one of the stones a stonecutter
+  takes. `world.metal: homeland` colours the ground by the same border as
+  `home_far`.
 - Surprises (`world_surprise.h`, their pictures in `world_wonder.h`): one clock
   for the view starts a whale, dolphins, a mirage, a fox with her cubs, a crow
   on a snowy roof, a sandstorm or a whirl of leaves, 100 to 300 seconds after

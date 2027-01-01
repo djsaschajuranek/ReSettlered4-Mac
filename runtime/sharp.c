@@ -588,14 +588,13 @@ static void figure(Pic *p)
     free(low), free(wide), free(body), free(old);
 }
 
-static uint64_t hash_of(const uint32_t *px, int stride, int w, int h, uint64_t v);
 
 /* the network's picture, from the file if it was made before */
 static bool draw_kept(Pic *p)
 {
     int w = p->pub.w, h = p->pub.h;
     uint32_t raw = (uint32_t)(w * h * 16);
-    uint64_t key = hash_of(p->px, w, w, h, 0x9e3779b97f4a7c15u ^ (uint64_t)w << 40 ^ (uint64_t)h << 20 ^ (p->pub.kind == SPRITE_GROUND) * 3);
+    uint64_t key = sharp_hash(p->px, w, w, h, 0x9e3779b97f4a7c15u ^ (uint64_t)w << 40 ^ (uint64_t)h << 20 ^ (p->pub.kind == SPRITE_GROUND) * 3);
     key += !key;
     if (!(p->hd = malloc(raw)))
         fatal("out of memory for a picture");
@@ -833,8 +832,7 @@ static bool snowy_near(const Pic *b, int x, int y)
     return false;
 }
 
-/* every picture of every frame passes here: four lanes of two pixels */
-static uint64_t hash_of(const uint32_t *px, int stride, int w, int h, uint64_t v)
+uint64_t sharp_hash(const uint32_t *px, int stride, int w, int h, uint64_t v)
 {
     uint64_t k[4] = {v, v ^ 0x243f6a8885a308d3u, v ^ 0x13198a2e03707344u, v ^ 0xa4093822299f31d0u};
     for (int y = 0; y < h; y++) {
@@ -1440,7 +1438,7 @@ static uint64_t hash_at(const SharpSheet *s, int x, int y, int w, int h, int kin
     uint64_t what = (uint64_t)kind << 32 | (uint32_t)species, i = (where ^ what << 7 ^ s->written) * 0x9e3779b97f4a7c15u >> 52;
     if (known[i].written != s->written || known[i].where != where || known[i].what != what) {
         known[i].written = s->written, known[i].where = where, known[i].what = what;
-        known[i].hash = hash_of(s->px + (size_t)y * s->w + x, s->w, w, h,
+        known[i].hash = sharp_hash(s->px + (size_t)y * s->w + x, s->w, w, h,
                                 0xcbf29ce484222325u ^ (uint64_t)w << 40 ^ (uint64_t)h << 20 ^ (uint64_t)kind << 12 ^ (uint64_t)species);
     }
     return known[i].hash;

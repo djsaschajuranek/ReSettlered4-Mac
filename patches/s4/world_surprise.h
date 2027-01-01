@@ -93,10 +93,10 @@ static void wonder_clock(void)
             continue;
         if (what == CROW || what == WHIRL) {
             const House *h = nbefore ? &before[(int)(SDL_randf() * 0.9999f * (float)nbefore)] : NULL;
-            const Home *m = h ? &homes[h->id % HOMES] : NULL;
+            const Home *m = h ? home_of(h->id) : NULL;
             if (!h || !HOUSE(h->type) || h->r[0] < 0 || h->r[1] < 40 * z || h->r[2] > (float)view_w || h->r[3] > (float)view_h || night > 0.2f || rain > 0.1f)
                 continue;
-            if (what == CROW ? world.v[2][2] < 0.7f : world.v[2][1] < 0.4f || world.v[2][2] > 0.2f || m->id != h->id || !m->yard)
+            if (what == CROW ? world.v[2][2] < 0.7f : world.v[2][1] < 0.4f || world.v[2][2] > 0.2f || !m->yard)
                 continue;
             id = h->id;
             if (what == WHIRL)
@@ -354,9 +354,9 @@ static void wonders_among(void)
     feast_near = 0;
     for (int i = 0; i < nbefore && patch_on(P_VILLAGE); i++) {
         const House *h = &before[i];
-        const Home *m = &homes[h->id % HOMES];
-        if (!HOUSE(h->type) || m->id != h->id)
+        if (!HOUSE(h->type))
             continue;
+        const Home *m = home_of(h->id);
         feast(h, m);
         /* where the washing hangs in summer some build a snowman */
         float mine = hash1(h->id, 185);

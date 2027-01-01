@@ -25,6 +25,26 @@ static bool cell_below(float x, float y, int *cx, int *cy)
     return *cx >= 0 && *cy >= 0 && *cx < n && *cy < n;
 }
 
+/* how bright the game draws a cell's objects, and whether that is enough for all but full-grown trees: what stands in land
+ * the player does not see now must not show by what gives way to it. The ground itself the game shows as it is. */
+static uint32_t object_light(uint32_t at)
+{
+    uint32_t fog = RB(RD(MAP_CELLS) + at * 4 + 3);
+    return RD(FOG_LIGHT + 8 * ((fog >> 3 & 7) + 8 * ((fog & 7) + 128 * RD(FOG_PHASE)))) & 0xff;
+}
+static bool houses_show(uint32_t at) { return object_light(at) > 0x3b; }
+/* the ways and grounds of houses, where the land is not black */
+static bool house_ground(uint32_t at)
+{
+    uint32_t type = RB(RD(MAP_CELLS) + at * 4 + 1);
+    return (type == 28 || type == 29) && object_light(at) > 0x11;
+}
+/* what settlers put on the land beside trees and stones */
+static bool settlers_thing(uint32_t t)
+{
+    return t == VT_BUILDING || t == VT_PILE || t == VT_PLANT || t == VT_HIVE || t == VT_MUSHROOM || t == VT_SHADOW_HERB;
+}
+
 static bool stands_here(uint32_t at)
 {
     for (int l = 0; l < 2; l++) {
@@ -32,7 +52,8 @@ static bool stands_here(uint32_t at)
         if (!o)
             continue;
         uint32_t t = RD(o);
-        if (t == VT_TREE || t == VT_BUILDING || t == VT_STONE || t == VT_PILE || t == VT_PLANT)
+        bool tree = t == VT_TREE;
+        if ((tree && RB(o + TREE_STATE) == 3) || ((tree || t == VT_STONE || settlers_thing(t)) && houses_show(at)))
             return true;
     }
     return false;
@@ -201,11 +222,15 @@ static void draw_child(const Thing *t)
     gpu_draw_tl(target_now, t->child, q, 6, &st);
 }
 
+static void draw_site_of(int i);         /* world_places.h */
+
 static void things_until(int row)
 {
     while (next_thing < nthings && things[next_thing].row <= (float)row) {
         const Thing *t = &things[next_thing++];
-        if (t->child)
+        if (t->art >= ART_COUNT)
+            draw_site_of(t->art - ART_COUNT);
+        else if (t->child)
             draw_child(t);
         else
             picture(target_now, t->art, t->x, t->y, t->flip, 1, t->alpha);
@@ -234,6 +259,21 @@ typedef struct {
 } Home;
 #define HOMES 512
 static Home homes[HOMES];
+
+/* a house's own place, or that of the one not seen for longest */
+static Home *home_of(uint32_t id)
+{
+    Home *old = &homes[id % HOMES];
+    for (uint32_t i = 0; i < 16; i++) {
+        Home *m = &homes[(id + i * 37) % HOMES];
+        if (m->id == id)
+            return m;
+        if (m->looked < old->looked)
+            old = m;
+    }
+    *old = (Home){.id = id};
+    return old;
+}
 
 static bool roomy(float x, float y, float rx, float ry)
 {
@@ -499,9 +539,7 @@ static void village(void)
         const House *h = &before[i];
         if (!HOUSE(h->type) && !FARM(h->type))
             continue;
-        Home *m = &homes[h->id % HOMES];
-        if (m->id != h->id)
-            *m = (Home){.id = h->id};
+        Home *m = home_of(h->id);
         if (!m->looked || SDL_GetTicks() > m->looked) {
             find_yard(m, h);
             m->full = m->yard && full_yard(m);
@@ -712,7 +750,15 @@ static void sized(int art, float x, float y, bool flip, float size, float shade,
     rect(more(&water_mesh, 6), x, y, x + w, y + h, flip ? u1 : u0, (float)a->y / ATLAS_HIGH, flip ? u0 : u1, (float)(a->y + a->h) / ATLAS_HIGH, bgra(shade, shade, shade, alpha));
 }
 
-static void afloat(int art, float x, float y, bool flip, float size, float alpha) { sized(art, x, y, flip, size, 1, alpha); }
+/* as dark as the ground is in the fog (world_ground) */
+static float ground_shade(uint32_t at) { return powf(SDL_min(lit[at], 1), 1.6f); }
+
+static void afloat(int art, float x, float y, bool flip, float size, float alpha)
+{
+    int cx, cy;
+    float z = world.v[0][1];
+    sized(art, x, y, flip, size, lit && cell_below((x - world.v[1][0]) / z, (y - world.v[1][1]) / z, &cx, &cy) ? ground_shade(cell_at(cx, cy)) : 1, alpha);
+}
 
 static void draw_sized(void)
 {
@@ -855,13 +901,13 @@ static float deep_at(float mx, float my)
 #define WAKES 1024
 #define WAKE_LIFE 84                    /* ticks, six seconds */
 static struct { float x, y, dx, dy; double born; } wakes[WAKES];
-static struct { uint32_t id, place; } sailing[256];
+static struct { uint32_t id, place; } sailing[4096];
 static uint32_t next_wake;
 static bool ships_seen;
 
 static void ship_moves(const Tag *t)
 {
-    uint32_t k = t->s.id % 256, was = sailing[k].place;
+    uint32_t k = t->s.id % 4096, was = sailing[k].place;
     ships_seen = true;
     if (sailing[k].id == t->s.id && was == t->place)
         return;
@@ -958,24 +1004,26 @@ static void draw_wrecks(float share)
                 continue;
             /* a harbour or a house may be built there one day */
             bool taken = false;
-            for (int b = -7; b <= 7 && !taken; b++)
-                for (int a = -7; a <= 7 && !taken; a++) {
-                    uint32_t o = (uint32_t)(y + b) * n + (uint32_t)(x + a), next = RB(map + o * 4 + 1);
-                    taken = stands_here(o) || next == 28 || next == 29;
+            int land = 0;                       /* above 0: more of it on her right */
+            for (int b = -8; b <= 8 && !taken; b++)
+                for (int a = -10; a <= 10 && !taken; a++) {
+                    uint32_t o = (uint32_t)SDL_clamp(y + b, 0, (int)n - 1) * n + (uint32_t)SDL_clamp(x + a, 0, (int)n - 1);
+                    taken = stands_here(o) || house_ground(o);
+                    land += (shore[o] <= 128) * (2 * a - b > 0 ? 1 : -1);
                 }
             if (taken)
                 continue;
+            /* her high end lies towards the land */
             int which = own < 0.5f, snow = winter > 0.35f;
-            float shade = 0.25f + 0.75f * lit[at];
-            /* the swell breaks at her side */
-            for (int k = 0; k < 9 && winter < 0.4f; k++) {
-                float u = t * 0.32f + hash1(at + (uint32_t)k, 154), a = u - floorf(u), wide = ((float)k - 4) * 12;
-                sized(ART_FOAM + SDL_min(3, (int)(a * 4)), px + wide * z, py + (7 + 4 * a + 3 * hash1((uint32_t)k + (uint32_t)u, 155)) * z, k & 1, 1.1f, shade * 0.9f, 0.55f * sinf(a * 3.14f) * share);
-            }
-            sized(ART_WRECK + which * 2 + snow, px, py - (which ? 6 : 13) * z, hash1(at, 156) < 0.5f, 1.15f, shade, share);
-            for (int k = 0; k < 5 && winter < 0.4f; k++) {
-                float u = t * 0.27f + hash1(at + (uint32_t)k, 157), a = u - floorf(u);
-                sized(ART_FOAM + SDL_min(3, (int)(a * 4)), px + ((float)k - 2) * 19 * z, py + (11 + 4 * a) * z, k & 1, 0.9f, shade * 0.9f, 0.45f * sinf(a * 3.14f) * share);
+            if (!arts[ART_WRECK + which * 2].w)
+                continue;
+            float shade = ground_shade(at), size = 1.6f, line = wreck_water[which] * size / 2, half = (float)arts[ART_WRECK + which * 2].w * size / 4;
+            bool left = land < 0;
+            sized(ART_WRECK + which * 2 + snow, px, py - line * z, left, size, shade, share);
+            /* the swell breaks along her side */
+            for (int k = 0; k < 13 && winter < 0.4f; k++) {
+                float u = t * 0.30f + hash1(at + (uint32_t)k, 154), a = u - floorf(u), along = ((float)k - 6) / 6.5f;
+                sized(ART_FOAM + SDL_min(3, (int)(a * 4)), px + along * half * z, py + ((left ? along : -along) * 5 + 3 + 5 * a) * z, k & 1, 1.0f, shade * 0.95f, 0.62f * sinf(a * 3.14f) * share);
             }
         }
 }
@@ -983,7 +1031,7 @@ static void draw_wrecks(float share)
 /* What the beach has only now and then, by the number of its cell: cargo that was washed up, a boat, and small life */
 static void beach_find(uint32_t at, int x, int y, uint32_t c, int age, float share)
 {
-    float r = hash1(at, 160), own = hash1(at, 161), t = world.v[0][0], z = world.v[0][1], px, py, shade = 0.25f + 0.75f * lit[at];
+    float r = hash1(at, 160), own = hash1(at, 161), t = world.v[0][0], z = world.v[0][1], px, py, shade = ground_shade(at);
     float alpha = stands_here(at) ? 0 : share * (1 - ramp((float)wear[at], 20, 70));
     if (r > 0.16f || alpha <= 0.02f)
         return;
@@ -994,9 +1042,14 @@ static void beach_find(uint32_t at, int x, int y, uint32_t c, int age, float sha
         int what = r < 0.012f ? 0 : r < 0.021f ? 1 : r < 0.026f ? 2 : r < 0.031f ? 3 : 4;
         if (what != 4 || age < 2)
             sized(ART_CARGO + what, px, py, left, size[what], shade * (age == 2 ? 1.1f : 1), alpha);
-    } else if (r < 0.064f)
-        sized(ART_BOAT + (age == 2), px, py - 6 * z, left, 1.05f, shade, alpha);
-    else if (age == 2 || z < 0.55f)
+    } else if (r < 0.064f) {
+        /* it is longer than its cell: a shipyard or a jetty needs the place */
+        for (int b = -5; b <= 5; b++)
+            for (int a = -5; a <= 5; a++)
+                if (stands_here(cell_at(x + a, y + b)))
+                    return;
+        sized(ART_BOAT + (age == 2), px, py - 4 * z, left, 1.7f, shade, alpha);
+    } else if (age == 2 || z < 0.55f)
         return;                         /* the small ones stay away in winter */
     else if (r < 0.110f) {
         /* a crab: a quick run sideways, then it sits */
@@ -1098,10 +1151,8 @@ static void shore_things(float share)
                 continue;
             /* not where somebody walks, builds or something stands already */
             bool taken = stands_here(at);
-            for (int k = 0; k < 9 && land && !taken; k++) {
-                uint32_t next = RB(map + (at + (uint32_t)(k / 3) * n + (uint32_t)(k % 3) - n - 1) * 4 + 1);
-                taken = next == 28 || next == 29;
-            }
+            for (int k = 0; k < 9 && land && !taken; k++)
+                taken = house_ground(at + (uint32_t)(k / 3) * n + (uint32_t)(k % 3) - n - 1);
             float alpha = taken ? 0 : share * (1 - ramp((float)wear[at], 20, 70)), px, py;
             if (alpha <= 0.02f)
                 continue;
@@ -1113,7 +1164,7 @@ static void shore_things(float share)
                 art += wind > 0.55f ? 2 : wind < -0.55f ? 0 : 1;
                 py -= (float)arts[art].h * z / 4 * (art >= ART_BUSH ? 1 : size);
             }
-            sized(art, px, py, own > 0.5f, art >= ART_STONES ? size : art >= ART_BUSH && art < ART_LILY ? 1 + 0.1f * (float)(int)(own * 2.99f) : art >= ART_SHELL ? size * 1.5f : art >= ART_LILY ? size * 1.2f : size, 0.25f + 0.75f * lit[at], alpha);
+            sized(art, px, py, own > 0.5f, art >= ART_STONES ? size : art >= ART_BUSH && art < ART_LILY ? 1 + 0.1f * (float)(int)(own * 2.99f) : art >= ART_SHELL ? size * 1.5f : art >= ART_LILY ? size * 1.2f : size, ground_shade(at), alpha);
         }
     }
 }
@@ -1159,10 +1210,13 @@ static int fish_at(float mx, float my)
 
 static void wonders_below(void);        /* world_surprise.h */
 
+static void surf_at_sites(void);         /* world_places.h */
+
 static void on_the_water(void)
 {
     float t = world.v[0][0], z = world.v[0][1], open = 1 - ramp(world.v[2][2], 0.15f, 0.45f);
     water_mesh.n = 0;
+    surf_at_sites();
     for (uint32_t i = 0; i < SDL_min(next_wake, WAKES); i++) {
         float u = (float)((life_clock - wakes[i].born) / WAKE_LIFE), x = to_x(wakes[i].x), y = to_y(wakes[i].y);
         if (u < 0 || u >= 1)
@@ -1199,7 +1253,7 @@ static void on_the_water(void)
                 for (int f = 0; f < shoal[rich] && z >= 0.55f; f++) {
                     float ph = t * (0.33f + 0.1f * hash1(s, 86)) + turn - 0.24f * (float)f;
                     float x = mx + 42 * sinf(ph), y = my + 13 * cosf(ph) + 8 * (float)(f % 3 - 1) + 2 * sinf(t * 1.3f + (float)f);
-                    afloat(ART_FISH + ((int)(t * 6 + (float)f) & 1), to_x(x), to_y(y), cosf(ph) < 0, 3.1f, 0.90f * open * ramp(seen_at(x, y), 0.05f, 0.25f) * (1 - 0.4f * night));
+                    afloat(ART_FISH + ((int)(t * 6 + (float)f) & 1), to_x(x), to_y(y), cosf(ph) < 0, 2, 0.95f * open * ramp(seen_at(x, y), 0.05f, 0.25f) * (1 - 0.4f * night));
                 }
                 /* one leaps, and rings show where it left the water and fell back */
                 float beat = t / every[rich] + hash1(s, 87) * 5, part = (beat - floorf(beat)) * every[rich];
@@ -1208,14 +1262,14 @@ static void on_the_water(void)
                 clear = open * SDL_min(ramp(seen_at(jx - 15, jy), 0.05f, 0.25f), ramp(seen_at(jx + 15, jy), 0.05f, 0.25f));
                 if (part < 0.8f) {
                     float u = part / 0.8f;
-                    afloat(ART_LEAP + (u > 0.5f), to_x(jx + side * (u * 30 - 15)), to_y(jy - 110 * u * (1 - u)), side < 0, 4, clear);
+                    afloat(ART_LEAP + (u > 0.5f), to_x(jx + side * (u * 30 - 15)), to_y(jy - 110 * u * (1 - u)), side < 0, 2.8f, clear);
                 }
                 for (int e = 0; e < 2; e++) {
                     float u = (part - 0.8f * (float)e) / 0.7f;
                     if (u < 0 || u >= 1)
                         continue;
                     float ex = to_x(jx + side * (float)(e * 30 - 15));
-                    afloat(ART_RING + (int)(u * 3), ex, to_y(jy + 2), false, 3.4f, (1 - u) * clear);
+                    afloat(ART_RING + (int)(u * 3), ex, to_y(jy + 2), false, 2.3f, 0.7f * (1 - u) * clear);
                     afloat(ART_FOAM + SDL_min(3, (int)(u * 4)), ex, to_y(jy + 2 - 4 * (1 - u)), e, 0.6f, (1 - u) * clear);
                 }
             }
@@ -1253,6 +1307,9 @@ static Seen *seen_last;
 static struct { int x, y; uint32_t tick; } fires[24];
 static uint32_t last_second, fire_n;
 
+/* the ground keeps only what the player saw happen on it */
+static bool in_sight(uint32_t at) { return !(RB(RD(MAP_CELLS) + at * 4 + 3) & 63); }
+
 static void scorch(int x, int y, int radius)
 {
     for (int j = -radius; j <= radius; j++)
@@ -1261,7 +1318,10 @@ static void scorch(int x, int y, int radius)
             float dx = ((float)i - (float)j / 2) * 2, dy = (float)j, d = sqrtf(dx * dx + dy * dy) / (float)(radius * 2 - 1);
             if (d >= 1 || x + i < 0 || y + j < 0 || x + i >= (int)shore_n || y + j >= (int)shore_n)
                 continue;
-            uint8_t *b = &burnt[(uint32_t)(y + j) * shore_n + (uint32_t)(x + i)];
+            uint32_t at = (uint32_t)(y + j) * shore_n + (uint32_t)(x + i);
+            uint8_t *b = &burnt[at];
+            if (!in_sight(at))
+                continue;
             int v = *b + (int)(255 * SDL_min(1, (1 - d) * 1.6f));
             *b = (uint8_t)SDL_min(v, 255);
         }
@@ -1294,8 +1354,9 @@ static void find_fights(uint32_t *f, int n)
             int x = (int)(f[i] & 0xfff), y = (int)(f[i] >> 16 & 0xfff), at = 0;
             if (abs((int)(f[k] & 0xfff) - x) > 2 || !at_war(f[i] >> 28, f[k] >> 28))
                 continue;
-            uint8_t *b = &burnt[(uint32_t)y * shore_n + (uint32_t)x];
-            *b = (uint8_t)SDL_max(*b, SDL_min(*b + 30, 170));
+            uint32_t cell = (uint32_t)y * shore_n + (uint32_t)x;
+            if (in_sight(cell))
+                burnt[cell] = (uint8_t)SDL_max(burnt[cell], SDL_min(burnt[cell] + 30, 170));
             while (at < nfights && (abs(fights[at].x - x) > 1 || abs(fights[at].y - y) > 1))
                 at++;
             if (at == nfights) {
@@ -1471,8 +1532,11 @@ static void draw_prints(uint32_t passed)
 }
 
 /* another game or a saved one: what was kept belongs to the last */
+static uint32_t places_map;             /* world_places.h: the map they were sought on */
+
 static void new_game(void)
 {
+    places_map = 0;
     next_wake = 0, nfights = 0, nhouses = 0, nfeet = 0;
     memset(sailing, 0, sizeof sailing);
     memset(walkers, 0, sizeof walkers);
@@ -1520,14 +1584,14 @@ static void remember(uint32_t tick)
                 s = (Seen){RD(o + 4), cell, RB(o + OBJ_PLAYER) >> 4, vt == VT_BUILDING ? 2 : SOLDIER(type) ? 1 : 0};
                 if (vt == VT_BUILDING && HOUSE(type) && (RD(o + OBJ_STATE) & OBJ_FINISHED))
                     homes_of[s.player & 15]++;
-                if (vt == VT_SETTLER) {
+                if (vt == VT_SETTLER && in_sight(y * n + x)) {
                     uint8_t *w = &wear[y * n + x];
                     *w = (uint8_t)SDL_min(*w + 13, 255);
                     if (x + 1 < n)
                         w[1] = (uint8_t)SDL_min(w[1] + 5, 255);
-                    if (s.what && nf < 2048)
-                        fighters[nf++] = cell | (uint32_t)s.player << 12 | (uint32_t)s.player << 28;
                 }
+                if (s.what == 1 && nf < 2048)
+                    fighters[nf++] = cell | (uint32_t)s.player << 12 | (uint32_t)s.player << 28;
             }
         }
         if (seen_last[id].what && seen_last[id].uid != s.uid && ngone < 64)

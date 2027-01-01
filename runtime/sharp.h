@@ -95,6 +95,8 @@ typedef struct SharpSheet_ {
 
 /* the pixels of a sheet that is about to change, a new one if there is none; NULL and none any more when not on */
 uint32_t *sharp_sheet(SharpSheet **s, bool on, int tw, int th);
+/* four lanes of two pixels: fast enough for every picture of every frame */
+uint64_t sharp_hash(const uint32_t *px, int stride, int w, int h, uint64_t v);
 void sharp_free(SharpSheet *s);
 /* The picture at x0..x1, y0..y1 of the sheet; the first call orders it, NULL until it is there. sails: NULL, or
  * the ellipse a windmill's sails sweep, its middle in pixels of the picture and xx, xy, yy of its shape. */

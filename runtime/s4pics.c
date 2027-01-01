@@ -93,6 +93,73 @@ static uint8_t *settler_file(FILE *lib, const char *gfx_dir, const char *name, u
     return data;
 }
 
+static uint32_t argb(uint16_t v)
+{
+    uint32_t r = v >> 11 & 31, g = v >> 5 & 63, b = v & 31;
+    return 0xff000000u | (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
+}
+
+/* 00 n: n transparent, 01 n: n shadow, 01 00: the end, else a palette index */
+static void unpack(const uint8_t *src, size_t len, const uint8_t *colours, size_t raw, uint32_t *out)
+{
+    size_t i = 0, k = 0;
+    while (k < len && i < raw) {
+        uint8_t b = src[k++];
+        if (b > 1) {
+            out[i++] = argb(le16(colours + 2 * b));
+            continue;
+        }
+        if (k >= len)
+            break;
+        uint8_t count = src[k++];
+        if (b == 1 && !count)
+            break;
+        for (uint8_t c = 0; c < count && i < raw; c++, i++)
+            out[i] = b ? 0x80000000u : 0;       /* shadow: half dark */
+    }
+}
+
+/* entry i of an index file, without its head of 20 bytes */
+static uint32_t entry_at(const uint8_t *file, uint32_t size, uint32_t i) { return i < 1u << 20 && 24 + 4 * i <= size ? le32(file + 20 + 4 * i) : UINT32_MAX; }
+
+uint32_t *vehicle_picture(const char *game_dir, int people, int job, int *w, int *h)
+{
+    static const char *const kinds[] = {"jil", "dil", "gil", "pi4", "p46"};
+    char *lib_path = find_file(game_dir, "gfx.lib"), *gfx_dir = find_file(game_dir, "Gfx"), name[16];
+    FILE *lib = lib_path ? fopen(lib_path, "rb") : NULL;
+    uint8_t *part[5] = {0}, head[12], *src = NULL;
+    uint32_t size[5] = {0}, *out = NULL;
+    bool good = gfx_dir != NULL;
+    for (int i = 0; i < 5 && good; i++) {
+        snprintf(name, sizeof name, "%d.%s", 30 + people, kinds[i]);
+        good = (part[i] = settler_file(lib, gfx_dir, name, &size[i])) != NULL;
+    }
+    snprintf(name, sizeof name, "%d.gfx", 30 + people);
+    char *path = good ? find_file(gfx_dir, name) : NULL;
+    FILE *f = path ? fopen(path, "rb") : NULL;
+    if (f) {
+        /* the job's first direction, and its first picture */
+        uint32_t dir = entry_at(part[0], size[0], (uint32_t)job), pic = dir == UINT32_MAX ? dir : entry_at(part[1], size[1], (dir - 20) / 4);
+        uint32_t at = pic == UINT32_MAX ? pic : entry_at(part[2], size[2], (pic - 20) / 4), end = pic == UINT32_MAX ? pic : entry_at(part[2], size[2], (pic - 20) / 4 + 1);
+        uint32_t pal = entry_at(part[3], size[3], (uint32_t)job);
+        if (at < end && end - at > 12 && end - at < 1u << 20 && size[4] >= 512 && pal <= size[4] - 512 && !fseek(f, (long)at, SEEK_SET) && fread(head, 1, 12, f) == 12) {
+            size_t len = end - at - 12, raw = (size_t)le16(head) * le16(head + 2);
+            src = malloc(len), out = raw && raw < 1u << 20 && head[8] != 0x20 ? calloc(raw, 4) : NULL;
+            if (src && out && fread(src, 1, len, f) == len)
+                unpack(src, len, part[4] + pal, raw, out), *w = le16(head), *h = le16(head + 2);
+            else
+                free(out), out = NULL;
+        }
+        fclose(f);
+    }
+    if (lib)
+        fclose(lib);
+    for (int i = 0; i < 5; i++)
+        free(part[i]);
+    free(src), free(path), free(lib_path), free(gfx_dir);
+    return out;
+}
+
 uint8_t *settler_pictures(const char *game_dir, int people, uint32_t *n, uint8_t colours[512])
 {
     char *lib_path = find_file(game_dir, "gfx.lib"), *gfx_dir = find_file(game_dir, "Gfx"), name[16];
@@ -156,12 +223,6 @@ void pictures_close(void)
     gil = pil = pa6 = NULL;
 }
 
-static uint32_t argb(uint16_t v)
-{
-    uint32_t r = v >> 11 & 31, g = v >> 5 & 63, b = v & 31;
-    return 0xff000000u | (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
-}
-
 /* where the game draws other pictures: magenta, and white on the page panels */
 #define KEY_MAGENTA 0xf81f
 #define KEY_WHITE 0xffff
@@ -196,22 +257,7 @@ bool picture_load(int index, Picture *p)
             p->argb[i] = v == KEY_MAGENTA || v == KEY_WHITE ? 0 : argb(v);
         }
     } else {
-        /* 00 n: n transparent, 01 n: n shadow, 01 00: the end, else a palette index */
-        size_t i = 0, k = 0;
-        while (k < len && i < raw) {
-            uint8_t b = src[k++];
-            if (b > 1) {
-                p->argb[i++] = argb(le16(colours + 2 * b));
-                continue;
-            }
-            if (k >= len)
-                break;
-            uint8_t count = src[k++];
-            if (b == 1 && !count)
-                break;
-            for (uint8_t c = 0; c < count && i < raw; c++, i++)
-                p->argb[i] = b ? 0x80000000u : 0;   /* shadow: half dark */
-        }
+        unpack(src, len, colours, raw, p->argb);
     }
     free(src);
     p->w = w;

@@ -12,8 +12,8 @@ struct World {
     float4 on;          /* nature, water, village, day and night */
     float4 more;        /* rainbow, mirror, whether a ship is in view, how dark the shadows are */
     float4 sun;         /* where they fall: to the side and up the screen, for each pixel of height */
-    float4 dawn;        /* mist on the water, how the breakers glow, unused */
-    float4 rest[2];
+    float4 dawn;        /* mist on the water, how the breakers glow, how many of homes */
+    float4 homes[8];    /* the players' starts in view: where, in the game's pixels, the people, a turn of its own */
 };
 struct Own {
     float4 mode;        /* flat, specular, fine filter, smooth figures */
@@ -534,18 +534,22 @@ static float3 reef(Ground g, float2 p, float d, float t, thread float &in)
     for (int j = -1; j <= 1; j++)
         for (int i = -1; i <= 1; i++) {
             float2 k = floor(at) + float2(i, j), o = float2(hash(k * 3.0 + 7.0), hash(k * 3.0 + 19.0));
-            float own = hash(k * 3.0 + 31.0), size = 0.34 + 0.42 * hash(k * 3.0 + 43.0);
-            if (own > 0.80)
+            float own = hash(k * 3.0 + 31.0), size = 0.26 + 0.60 * hash(k * 3.0 + 43.0) * hash(k * 3.0 + 57.0);
+            /* they stand in groups, with bare sand between */
+            float2 mid = (k + 0.2 + 0.6 * o) * cell;
+            if (own > 1.6 * (drift(g.noise, mid * 0.9 + 60.0).b - 0.18))
                 continue;
             float2 v = (at - k - 0.2 - 0.6 * o) * cell / 17.0;
-            float r = length(v * float2(0.85, 1.25)) / size + 0.22 * sin(atan2(v.y, v.x) * (5.0 + floor(own * 6.0)) + own * 40.0);
+            float r = length(v * float2(0.85, 1.25)) / size + 0.07 * sin(atan2(v.y, v.x) * 5.0 + own * 40.0) + 0.05 * sin(atan2(v.y, v.x) * 9.0 + own * 90.0);
             if (r > 1.0 || k.y + o.y < over)
                 continue;
             over = k.y + o.y;
-            float3 hue = own < 0.13 ? float3(0.95, 0.46, 0.34) : own < 0.26 ? float3(0.90, 0.46, 0.66) : own < 0.38 ? float3(0.62, 0.42, 0.78) :
-                         own < 0.50 ? float3(0.92, 0.74, 0.36) : own < 0.62 ? float3(0.42, 0.66, 0.36) : float3(0.30, 0.52, 0.62);
+            /* one kind to a group, brown and dull green for the most part, and the water takes the red out of them */
+            float kind = drift(g.noise, mid * 0.35 + 150.0).b + 0.16 * (own - 0.4);
+            float3 hue = kind < 0.42 ? float3(0.40, 0.56, 0.40) : kind < 0.50 ? float3(0.62, 0.52, 0.36) : kind < 0.56 ? float3(0.80, 0.48, 0.42) :
+                         kind < 0.62 ? float3(0.62, 0.48, 0.66) : float3(0.76, 0.66, 0.40);
             float light = 0.92 - 0.35 * (v.x + v.y) / size - 0.30 * smoothstep(0.62, 1.0, r);
-            heads = hue * floor((light + 0.22 * (hash(floor(q / 2.0) + 5.0) - 0.5)) * 6.0 + 0.5) / 6.0;
+            heads = mix(hue, c, 0.18) * floor((light + 0.22 * (hash(floor(q / 2.0) + 5.0) - 0.5)) * 6.0 + 0.5) / 6.0;
         }
     /* from far off only its colour */
     return mix(c, heads, 0.35 + 0.65 * smoothstep(0.45, 0.9, g.zoom));
@@ -874,6 +878,44 @@ static float3 footway(Ground g, float2 a, float2 uv, float way, float stony, flo
     return c;
 }
 
+/* round a player's start the meadow takes the colours of the people; world_places.h reckons the same border (home_far) */
+static float3 homeland(float3 c, float2 a, float2 p, float grass, float bright, constant World &w, texture2d<float> noise, float4 n)
+{
+    const float3 tone[5] = {float3(1.20, 1.04, 0.70), float3(0.62, 0.84, 0.82), float3(0.72, 1.18, 0.56), float3(0.56, 0.54, 0.64), float3(1.34, 1.20, 1.00)};
+    const float3 bloom[5] = {float3(0.80, 0.16, 0.08), float3(0.60, 0.30, 0.56), float3(0.90, 0.36, 0.66), float3(0.0), float3(0.92, 0.82, 0.50)};
+    float most = 0.0;
+    int people = 0;
+    for (int i = 0; i < int(w.dawn.z); i++) {
+        float2 d = (a - w.homes[i].xy) / 24.0;
+        float turn = w.homes[i].w, far = length(d * float2(1.0, 1.27)) + 3.5 * sin(d.x * 0.21 + turn) + 3.0 * sin(d.y * 0.27 + d.x * 0.10 + turn * 1.3);
+        float k = smoothstep(52.0, 20.0, far + 9.0 * (n.g - 0.5) + 5.0 * (n.r - 0.5));
+        if (k > most)
+            most = k, people = int(w.homes[i].z);
+    }
+    float k = most * grass;
+    if (k <= 0.004)
+        return c;
+    float l = lum(c);
+    float4 wide = cloudy(noise, a * 0.55 + 210.0);
+    float patches = smoothstep(0.48, 0.64, wide.g);
+    float3 to = c * tone[people];
+    if (people == 1)                            /* damp moss */
+        to = mix(to, l * float3(0.72, 1.06, 0.50), 0.5 * patches);
+    else if (people == 3) {                     /* ash, and cracks that glow */
+        to = mix(to, (l * 0.62 + 0.03 * bright) * float3(1.02, 0.94, 1.08), 0.75);
+        float crack = smoothstep(0.016, 0.004, abs(cloudy(noise, a * 0.8 + 90.0).b - 0.5)) * smoothstep(0.50, 0.62, wide.r);
+        to = mix(to, bright * float3(0.78, 0.25, 0.06) * (0.85 + 0.15 * sin(w.view.x * 1.3 + a.x * 0.05)), 0.75 * crack);
+    } else if (people == 4)                     /* dry, sand shows through */
+        to = mix(to, l * float3(1.42, 1.20, 0.80), 0.55 * patches);
+    /* small flowers in drifts, two dots wide */
+    float2 cell = floor(p / 5.0);
+    float pick = fract(sin(dot(cell, float2(12.9898, 78.233))) * 43758.5453);
+    float2 at = floor(float2(fract(pick * 91.7), fract(pick * 47.3)) * 3.0), in = p - cell * 5.0 - at;
+    if (people != 3 && pick > 0.93 && all(in >= 0.0) && all(in < 2.0) && wide.b > 0.53 && w.season.y < 0.6)
+        to = mix(to, bloom[people] * bright * (in.y < 1.0 ? 1.0 : 0.72), 0.8 * smoothstep(0.53, 0.58, wide.b));
+    return mix(c, to, k);
+}
+
 fragment Out world_ground(In in [[stage_in]], constant World &w [[buffer(0)]],
                           texture2d<float> scene [[texture(0)]], sampler sa [[sampler(0)]],
                           texture2d<float> mask [[texture(1)]], sampler sb [[sampler(1)]],
@@ -905,6 +947,8 @@ fragment Out world_ground(In in [[stage_in]], constant World &w [[buffer(0)]],
     c = mix(c, mix(float3(lum(c)), c, 0.80) * (1.0 - 0.24 * smoothstep(0.26, 0.60, l)), grass * (1.0 - winter));
     c *= 1.0 + grass * (1.0 - winter) * (1.0 - 0.7 * autumn) * float3(-0.10, 0.03, 0.06);
     c *= 1.0 + spring * grass * float3(-0.04, 0.08, 0.02);
+    if (w.dawn.z > 0.5 && grass > 0.02)
+        c = homeland(c, a, p, grass * (1.0 - winter), bright, w, noise, n);
     /* high summer: the meadow turns to straw in wide patches, greener in between and at the water */
     float straw = w.season.w * grass * smoothstep(0.30, 0.62, 0.65 * cloudy(noise, a * 0.30 + 70.0).r + 0.35 * n.g) * (1.0 - 0.7 * smoothstep(-90.0, -20.0, sd) * w.on.y);
     c = mix(c, lum(c) * float3(1.44, 1.18, 0.60), (0.22 * w.season.w * grass + 0.45 * straw));
