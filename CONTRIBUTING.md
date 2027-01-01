@@ -12,7 +12,7 @@ test and debug: [docs/development.md](docs/development.md).
   top, switchable, with the original behaviour kept available.
 - Never commit anything of the game or made from it:
   `orig*/`, `gen/`, `build/`, the game's executables, DLLs and data, no
-  extracted assets, no screenshots of its artwork, no maps or music.
+  extracted assets, no screenshots of its artwork (the README's are in the branch `pictures`), no maps or music.
 - Never guess an address or a structure. Find it in the binary, write
   it into [docs/game-notes.md](docs/game-notes.md), then use it.
   Game-specific addresses go into `config/*.json` (one file per module and

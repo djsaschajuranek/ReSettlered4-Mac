@@ -24,6 +24,25 @@ Wine und ohne Emulator läuft. Diese Fassung bringt die neue Grafik mit, ein paa
 für zwei Spieler und einen einfachen Weg zur Mac-App. Getestet ist sie nur auf
 dem Mac. Für Windows, Linux und Android nimm das Original.
 
+## So sieht es aus
+
+<table>
+  <tr>
+    <td width="50%"><img src="https://raw.githubusercontent.com/djsaschajuranek/ReSettlered4-Mac/pictures/summer.jpg" alt="Eine Römerstadt im Sommer"><br><sub>Eine Römerstadt im Sommer</sub></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/djsaschajuranek/ReSettlered4-Mac/pictures/winter.jpg" alt="Dieselbe Stadt im Winter"><br><sub>Dieselbe Stadt im Winter</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="https://raw.githubusercontent.com/djsaschajuranek/ReSettlered4-Mac/pictures/night.jpg" alt="Nachts mit Fackeln und Feuern"><br><sub>Nachts mit Fackeln und Feuern</sub></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/djsaschajuranek/ReSettlered4-Mac/pictures/winter-night.jpg" alt="Winternacht"><br><sub>Winternacht</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="https://raw.githubusercontent.com/djsaschajuranek/ReSettlered4-Mac/pictures/ruin.jpg" alt="Burgruine am Meer, einer der alten Orte"><br><sub>Burgruine am Meer, einer der alten Orte</sub></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/djsaschajuranek/ReSettlered4-Mac/pictures/dark-tribe.jpg" alt="Das Dunkle Volk, das du selbst spielen kannst"><br><sub>Das Dunkle Volk, das du selbst spielen kannst</sub></td>
+  </tr>
+</table>
+
+Alles, was neu ist, steht unter [Was anders ist](#was-anders-ist-als-im-originalspiel).
+
 ## So bekommst du es zum Laufen
 
 Du brauchst einen Mac mit Apple-Chip (M1 oder neuer), macOS 14 oder neuer
@@ -100,6 +119,14 @@ zum Ordner …** und füg diesen Pfad ein. Ein neuer Bau ändert daran nichts.
 - Bäume und Gras im Wind, Wellen mit Schaum, Vögel und Schmetterlinge.
 - Hühner, Katzen, Hunde, Kinder und Wäsche an den Häusern, ausgetretene Wege.
 - Neuer Hausbau: Gerüst, Mauern, Dachstuhl, Ziegel.
+- Jedes Volk startet in seiner eigenen Landschaft, mit eigenen Bäumen, Blumen und
+  eigenem Boden.
+- Alte Orte, auf jeder Karte andere: eine Burgruine auf der Klippe, Leuchttürme, ein
+  Koloss, Säulen, Steinkreise.
+- Leben am Strand: Riff, Wracks, Krabben, Schildkröten und Treibgut.
+- Ab und zu eine Überraschung: ein Wal, Delfine, eine Füchsin mit Jungen, ein
+  Sandsturm, eine Fata Morgana, Geister in der Wüste, Schneemänner, ein Dorffest am Abend.
+- Spuren vom Krieg: dunkler Boden nach Kämpfen, Feuer, wo ein Haus verloren ging.
 
 Fast jeden Teil kannst du im Hauptmenü unter **Einstellungen**, **Grafik**
 abschalten. An den Spielregeln ändert die Grafik nichts. Zwei Spieler dürfen sie
@@ -143,6 +170,8 @@ GPL-3.0-or-later, siehe [LICENSE](LICENSE). Grundlage ist
 [ReSettlered IV](https://github.com/fthomys/ReSettlered4) von fthomys. Fremde
 Bausteine stehen in [CREDITS.md](CREDITS.md), Rechtliches in
 [LEGAL.md](LEGAL.md), der Datenschutz in [PRIVACY.md](PRIVACY.md).
+
+Die Bilder oben zeigen die Grafik des Spiels. Sie gehört Ubisoft.
 
 Das Projekt gehört nicht zu Ubisoft, Blue Byte oder GOG. Den größten Teil der
 Änderungen in dieser Fassung hat eine KI geschrieben: Claude von Anthropic.

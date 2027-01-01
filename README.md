@@ -25,6 +25,25 @@ graphics, a few features for two players and a simple way to build an app on
 a Mac. It is made and tested on Macs only. For Windows, Linux and Android use
 the original.
 
+## What it looks like
+
+<table>
+  <tr>
+    <td width="50%"><img src="https://raw.githubusercontent.com/djsaschajuranek/ReSettlered4-Mac/pictures/summer.jpg" alt="A Roman town in summer"><br><sub>A Roman town in summer</sub></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/djsaschajuranek/ReSettlered4-Mac/pictures/winter.jpg" alt="The same town in winter"><br><sub>The same town in winter</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="https://raw.githubusercontent.com/djsaschajuranek/ReSettlered4-Mac/pictures/night.jpg" alt="At night, with torches and fires"><br><sub>At night, with torches and fires</sub></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/djsaschajuranek/ReSettlered4-Mac/pictures/winter-night.jpg" alt="A winter night"><br><sub>A winter night</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="https://raw.githubusercontent.com/djsaschajuranek/ReSettlered4-Mac/pictures/ruin.jpg" alt="One of the old places: a castle ruin by the sea"><br><sub>One of the old places: a castle ruin by the sea</sub></td>
+    <td width="50%"><img src="https://raw.githubusercontent.com/djsaschajuranek/ReSettlered4-Mac/pictures/dark-tribe.jpg" alt="The Dark Tribe, which you can play yourself"><br><sub>The Dark Tribe, which you can play yourself</sub></td>
+  </tr>
+</table>
+
+Everything new is listed under [What is different](#what-is-different-from-the-original-game).
+
 ## Get it running
 
 You need a Mac with Apple Silicon (M1 or newer), macOS 14 or newer (tested on
@@ -97,6 +116,13 @@ Folder...** and paste that path. A new build leaves them alone.
 - Trees and grass in the wind, waves with foam, birds, butterflies.
 - Hens, cats, dogs, children and laundry around the houses, and trodden paths.
 - New building animations: scaffold, walls, roof frame, tiles.
+- Every people's start looks like its own land, with its trees, flowers and ground.
+- Old places, others on each map: a castle ruin on a cliff, lighthouses, a
+  colossus, columns, stone circles.
+- Life by the sea: a reef, wrecks, crabs, turtles and flotsam.
+- Surprises now and then: a whale, dolphins, a fox with her cubs, a sandstorm, a
+  mirage, ghosts in the desert, snowmen, a feast in the evening.
+- Traces of war: dark ground after fights, and fires where a house was lost.
 
 Nearly every part has its switch in the main menu under **Settings**, **Graphics**.
 None of it changes the game's rules, so two players may set it differently.
@@ -147,7 +173,8 @@ original project. Never attach game files, `gen/` or the finished app.
 GPL-3.0-or-later, see [LICENSE](LICENSE). Based on
 [ReSettlered IV](https://github.com/fthomys/ReSettlered4) by fthomys.
 Third-party code and the network's weights keep their own licenses, see
-[CREDITS.md](CREDITS.md). What stays under the game's copyright is in
+[CREDITS.md](CREDITS.md). The pictures above show the game's artwork,
+which belongs to Ubisoft. What else stays under the game's copyright is in
 [LEGAL.md](LEGAL.md), what goes over the network in [PRIVACY.md](PRIVACY.md).
 
 This project is not affiliated with Ubisoft, Blue Byte or GOG.

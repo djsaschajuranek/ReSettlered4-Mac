@@ -20,6 +20,10 @@ license, GPL-3.0-or-later, covers only its own code.
 The same goes for the app `tools/mac-app.sh` builds, which holds the whole
 game.
 
+The README shows a few screenshots. The game's artwork in them stays under that
+copyright, and the project's license does not cover it. They lie in the branch
+`pictures`, apart from the code.
+
 ## Not affiliated
 
 ReSettlered IV is an independent project and is not affiliated with or
