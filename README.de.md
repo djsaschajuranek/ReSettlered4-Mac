@@ -118,7 +118,8 @@ verschieden einstellen.
   ist, und sind verschieden geduldig.
 - Springen viele Fische im Wasser, lohnt sich dort eine Fischerhütte. Siehst du
   keine, gibt es wenig zu fangen.
-- Das Dunkle Volk als Computergegner, auch zu zweit.
+- Das Dunkle Volk als Computergegner, auch zu zweit. Oder du spielst es selbst: Du
+  führst die Armee, der Computer kümmert sich um Farmen und neue Krieger.
 - Das Spiel speichert alle zehn Minuten von selbst.
 - Träger holen Waren in einer sinnvolleren Reihenfolge.
 

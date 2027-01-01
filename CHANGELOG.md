@@ -21,6 +21,10 @@ The first version of this fork, for the Mac.
   strong, and differ in how patient they are.
 - Schools and leaping fish show where a fisher finds plenty.
 - The Dark Tribe as a computer opponent, also for two players together.
+- Play the Dark Tribe yourself, alone or for two: you lead its army, the computer
+  runs its farms and makes the warriors.
+- Saved games on the game's own maps go on with an invitation too; only those on
+  random maps did.
 - Autosave every ten minutes.
 - Carriers fetch goods in a more sensible order.
 - Stranded ships and boats drawn from the game's own ships.

@@ -1,8 +1,11 @@
-/* The Dark Tribe as a computer's people on maps with start resources, whose script
+/* The Dark Tribe as a player's people, a computer's or a person's, on maps with start resources, whose script
  * (Script\Internal\StartResources.txt) only knows the other four: the script gets a part for it. */
 #include <string.h>
 #include "addr.h"
 #include "patchlist.h"
+
+#define AT_(fn) 0x##fn##u
+#define AT(fn) AT_(fn)                  /* the address of a FN_ macro */
 
 static const char START[] =
     "\n"
@@ -69,6 +72,24 @@ MOD_REPLACE(FN_LOBBY_MESSAGE)
     MOD_RETURN(4, 1);
 }
 
+/* The arrows for the people skip the Dark Tribe; where the start script makes one they no longer do. */
+MOD_REPLACE(FN_LOBBY_ARROW)
+{
+    uint32_t arrow = ARG(0), settings = RD(GAME_SETTINGS_PTR), seat = RD(arrow);
+    if (RD(arrow + 4) != LOBBY_ARROW_PEOPLE || seat >= RD(settings + GS_SEATS) || RD(settings + GS_START_GOODS) != 1 ||
+        RB(settings + GS_SAVED) || !RB(settings + GS_SEAT_CHOICE + seat)) {
+        MOD_ORIGINAL(FN_LOBBY_ARROW);
+        return;
+    }
+    uint32_t people = RD(settings + GS_SEAT_PEOPLE + 4 * seat), step = RD(arrow + 8) == LOBBY_ARROW_BACK ? PEOPLE_ANY : 1;
+    do
+        people = (people + step) % (PEOPLE_ANY + 1);
+    while (people == PEOPLE_TROJANS && !(RB(ADDON_FLAGS) & 1));
+    WD(settings + GS_SEAT_PEOPLE + 4 * seat, people);
+    guest_call(FN_LOBBY_TELL);
+    MOD_RETURN(4, 1);
+}
+
 /* A script file read into memory, thiscall (path), ret 4: its text at +4, the length at +8 */
 MOD_REPLACE(004878d0)
 {
@@ -108,6 +129,144 @@ MOD_REPLACE(FN_DARK_ATTACK_TURN)
         WD(agent + DARK_ATTACK_FOES, 1u << q);
     }
     MOD_ORIGINAL(FN_DARK_ATTACK_TURN);
+}
+
+/* ---- a human who plays it ---- */
+
+/* It has no carriers and builders: the computer's own part for it runs the mushroom farms, the gardeners and shamans
+ * and makes the soldiers, as in its missions. The soldiers it never takes in: they are the player's. */
+static bool led_by_human(uint32_t p)
+{
+    return p && p <= RD(PLAYER_COUNT) && RD(PLAYER_PEOPLE + p * PLAYER_SIZE) == PEOPLE_DARK_TRIBE && RD(PLAYER_KIND + p * PLAYER_SIZE) == GS_PERSON;
+}
+
+static uint32_t helping;        /* the computer players are at work */
+
+MOD_REPLACE(FN_AI_TURN)
+{
+    helping++;
+    MOD_ORIGINAL(FN_AI_TURN);
+    helping--;
+}
+
+MOD_REPLACE(FN_AI_EVENT)
+{
+    helping++;
+    MOD_ORIGINAL(FN_AI_EVENT);
+    helping--;
+}
+
+/* What the helper orders all computers have worked out. Sent like the person's own it would come twice, and among those
+ * that are counted the game would wait forever: it is kept here and carried out after the tick. */
+static uint8_t orders[256][ORDER_SIZE];
+static uint32_t orders_n;
+
+MOD_REPLACE(FN_ORDER_OUT)
+{
+    uint32_t event = ARG(0), number = RD(event + ORDER_NUMBER);
+    if (!helping || !led_by_human(RB(event + ORDER_SENDER)) || number < ORDER_TAKER_FIRST || number > ORDER_TAKER_LAST) {
+        MOD_ORIGINAL(FN_ORDER_OUT);
+        return;
+    }
+    if (orders_n < 256)
+        memcpy(orders[orders_n++], MEM_PTR(event), ORDER_SIZE);
+    else
+        rt_log("dark_tribe: too many orders in one tick");
+    MOD_RETURN(4, 1);
+}
+
+static void carry_out(void)
+{
+    static uint32_t event;
+    if (!orders_n)
+        return;
+    if (!event)
+        event = guest_alloc(ORDER_SIZE);
+    CPU saved = cpu;
+    /* an order may bring new ones; none is left for another game */
+    for (uint32_t i = 0; i < orders_n; i++) {
+        memcpy(MEM_PTR(event), orders[i], ORDER_SIZE);
+        WD(event, RD(ORDER_VTABLE_PTR));
+        PUSH32(event);
+        ECX = RD(ORDER_TAKER);
+        guest_call(RD(RD(ECX)));
+        cpu = saved;
+    }
+    orders_n = 0;
+}
+
+static void ai_call(uint32_t fn, uint32_t p)
+{
+    CPU saved = cpu;
+    PUSH32(p);
+    ECX = AI_MAIN;
+    helping++;
+    guest_call(fn);
+    helping--;
+    cpu = saved;
+}
+
+/* Who leaves a network game is played on by the computer: a new one, as the helper never took in the soldiers. */
+MOD_REPLACE(FN_AI_ADD_ANY)
+{
+    uint32_t p = ARG(0);
+    if (RB(AI_MAIN + AI_MAIN_ON) && p && p <= 8 && RD(AI_MAIN + AI_MAIN_PLAYERS + 4 * p) &&
+        RD(PLAYER_PEOPLE + p * PLAYER_SIZE) == PEOPLE_DARK_TRIBE && !led_by_human(p)) {
+        ai_call(FN_AI_REMOVE, p);
+        rt_log("dark_tribe: the computer takes over player %u", p);
+    }
+    MOD_ORIGINAL(FN_AI_ADD_ANY);
+}
+
+/* after every tick, alike on all computers; a saved game brings the helper along */
+void dark_tribe_tick(void)
+{
+    helping = 0;
+    if (!RB(AI_MAIN + AI_MAIN_ON))
+        return;
+    for (uint32_t p = 1; p <= RD(PLAYER_COUNT) && p <= 8; p++) {
+        bool plays = !((RD(PLAYER_LOST + p * PLAYER_LOST_SIZE) - PLAYER_LOST_KEY) & 1), helped = RD(AI_MAIN + AI_MAIN_PLAYERS + 4 * p);
+        if (!led_by_human(p) || plays == helped)
+            continue;
+        ai_call(plays ? AT(FN_AI_ADD_ANY) : FN_AI_REMOVE, p);
+        rt_log("dark_tribe: player %u %s his helper", p, plays ? "has" : "is beaten and loses");
+    }
+    carry_out();
+}
+
+/* He stays a person: a game of computers alone would end at once, and the strength of a computer changes its people's work. */
+MOD_REPLACE(FN_AI_IS_COMPUTER)
+{
+    if (led_by_human(ARG(0))) {
+        MOD_RETURN(4, 0);
+        return;
+    }
+    MOD_ORIGINAL(FN_AI_IS_COMPUTER);
+}
+
+/* His menus show the Romans' houses. The game knows no way to build them for the Dark Tribe and looks for one forever. */
+MOD_REPLACE(FN_CAN_BUILD)
+{
+    uint32_t p = ARG(2), which = ARG(3);
+    if (p && p <= RD(PLAYER_COUNT) && RD(PLAYER_PEOPLE + p * PLAYER_SIZE) == PEOPLE_DARK_TRIBE &&
+        (which < BUILDING_DARK_FIRST || which > BUILDING_DARK_LAST)) {
+        MOD_RETURN(0x14, 0);
+        return;
+    }
+    MOD_ORIGINAL(FN_CAN_BUILD);
+}
+
+MOD_REPLACE(FN_AI_TAKE_IN)
+{
+    uint32_t o = RD(MAP_OBJECTS + ARG(0) * 4);
+    if (o && RD(o) == VT_SETTLER && led_by_human(RB(o + OBJ_PLAYER) >> 4)) {
+        uint32_t kind = RW(o + OBJECT_KIND);
+        if (kind >= 29 && kind <= 34) {         /* swordsmen and bowmen */
+            MOD_RETURN(8, 0);
+            return;
+        }
+    }
+    MOD_ORIGINAL(FN_AI_TAKE_IN);
 }
 
 /* Beyond the map's edge it would write into other memory. */

@@ -90,7 +90,7 @@ static uint8_t *read_all(const char *path, uint32_t *size)
     return p;
 }
 
-/* a save of the same name with other contents stays as NAME.exe.bak */
+/* a save of the same name with other contents stays as NAME.exe.bak, .bak2 and so on */
 static bool store(void)
 {
     char guest[NAME_MAX_LEN + 16], host[1200], other[1210];
@@ -111,8 +111,9 @@ static bool store(void)
     ok = !fclose(f) && ok;
     char bak[1210];
     snprintf(bak, sizeof bak, "%s.bak", host);
-    /* the first one stays: it is the player's own, later ones came from the host */
-    if (ok && old && access(bak, F_OK) && rename(host, bak))
+    for (int i = 2; i < 100 && !access(bak, F_OK); i++)
+        snprintf(bak, sizeof bak, "%s.bak%d", host, i);
+    if (ok && old && (!access(bak, F_OK) || rename(host, bak)))
         ok = false;
     if (!ok || rename(other, host)) {
         remove(other);
@@ -176,18 +177,20 @@ static int other_seat(uint32_t s, bool taken)
     return -1;
 }
 
-/* The lobby announces a save by the name it was first saved under, "<NAME>", and the other computer
- * lists it only if its own Save has a file of that name. The file here may be called otherwise, as
- * every autosave is. */
+/* The lobby announces a save by its map, "<NAME>" for a random one, else "Map\Multiplayer\NAME.map",
+ * and the other computer lists it only if its own Save has NAME.exe. The file here may be called
+ * otherwise, as every autosave is. */
 static const char *announced_name(uint32_t s)
 {
     static char name[NAME_MAX_LEN + 1];
     uint32_t text = RD(s + GS_MAP_NAME);
-    const char *p = text ? gstr(text) : "";
-    size_t n = strlen(p);
-    if (n < 3 || n - 2 > NAME_MAX_LEN || *p != '<' || p[n - 1] != '>')
+    const char *p = text ? gstr(text) : "", *cut = strrchr(p, '\\');
+    if (cut)
+        p = cut + 1;
+    const char *end = *p == '<' ? strrchr(p++, '>') : strrchr(p, '.');
+    if (!end || end <= p || end - p > NAME_MAX_LEN)
         return save_name;
-    snprintf(name, sizeof name, "%.*s", (int)(n - 2), p + 1);
+    snprintf(name, sizeof name, "%.*s", (int)(end - p), p);
     return good_name(name) ? name : save_name;
 }
 
@@ -364,7 +367,10 @@ MOD_REPLACE(FN_LAN_FRAME)
 MOD_REPLACE(FN_SAVE_GENERAL)
 {
     uint32_t path = ARG(0), out = ARG(1);
-    bool mine = linked() && stored && path && strstr(gstr(path), save_name);
+    char file_name[NAME_MAX_LEN + 8];
+    snprintf(file_name, sizeof file_name, "%s.exe", save_name);     /* not the map of that name */
+    const char *name = path ? gstr(path) : "", *cut = strrchr(name, '\\');
+    bool mine = linked() && stored && !strcasecmp(cut ? cut + 1 : name, file_name);
     MOD_ORIGINAL(FN_SAVE_GENERAL);
     if (mine)
         WB(out + GENERAL_SEAT, seat);

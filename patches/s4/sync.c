@@ -13,6 +13,7 @@
 void autosave_tick(uint32_t tick);      /* autosave.c */
 void fairai_tick(uint32_t tick);        /* fairai.c */
 void peace_tick(uint32_t tick);         /* peace.c */
+void dark_tribe_tick(void);             /* dark_tribe.c */
 void carriers_tick(void);               /* carriers.c */
 
 static FILE *out;
@@ -137,6 +138,7 @@ MOD_REPLACE(FN_GAME_RUN)
     carriers_tick();
     fairai_tick(tick);
     peace_tick(tick);
+    dark_tribe_tick();
     autosave_tick(tick);
 }
 

@@ -231,6 +231,11 @@
  * go to everybody with FN_LOBBY_TELL */
 #define FN_LOBBY_MESSAGE 004ce550
 #define LOBBY_SEAT_KIND 0x57u            /* a click on a computer player's sign: weak, strong */
+/* A player's arrows in the lobby, worked out by the host for everybody (thiscall, {seat, what, 6 back or 7 on}, ret 4, 1 in al) */
+#define FN_LOBBY_ARROW 0057b870
+#define LOBBY_ARROW_PEOPLE 1u
+#define LOBBY_ARROW_BACK 6u
+#define ADDON_FLAGS 0xa15880u            /* a byte, 1: with the Trojans */
 #define FN_LOBBY_TELL 0x57d300
 /* cdecl (path, out): the GENERAL chunk of a save, with the seat of whoever saved it (0 the
  * first); and the reader of the PLAYERS chunk, which sets LOCAL_PLAYER (1 the first) */
@@ -571,7 +576,30 @@
 #define DARK_ATTACK_FOES 0x2cu
 #define AI_TICK 0x7d8950u
 #define PEOPLE_DARK_TRIBE 3u
+#define PEOPLE_TROJANS 4u
 #define PEOPLE_ANY 5u
+/* The computer players: an object with the eight at +0x10; FN_AI_ADD_ANY makes one where none is (thiscall, player). A
+ * group of theirs takes a unit in (thiscall, its id, flags, ret 8; 0 in eax: no). */
+#define AI_MAIN 0x7d8fe0u
+#define AI_MAIN_ON 4u                    /* a byte */
+#define AI_MAIN_PLAYERS 0xcu             /* and 4 for each, 1 the first */
+#define FN_AI_ADD_ANY 0050b020
+#define FN_AI_REMOVE 0x50b050u           /* the same way */
+#define FN_AI_TAKE_IN 00514870
+#define FN_AI_TURN 0050afc0              /* all of them, every tick */
+#define FN_AI_EVENT 0050b0f0             /* (what, and three more, ret 0x10) */
+/* An order on its way (thiscall, the event, ret 4): a computer player's every computer queues for itself, as all work it
+ * out, a person's goes to the others, who count how many came. With its turn it gets to the first method of ORDER_TAKER. */
+#define FN_ORDER_OUT 0057a050
+#define ORDER_TAKER 0x651514u
+#define ORDER_TAKER_FIRST 0x1389u        /* numbers of orders it takes */
+#define ORDER_TAKER_LAST 0x13bcu
+#define FN_AI_IS_COMPUTER 0050b0c0       /* thiscall (player), ret 4: whether the eight hold one for him */
+/* whether a building may stand there (thiscall: x, y, player, which, how, ret 0x14), more than 0: yes */
+#define FN_CAN_BUILD 00427610
+#define BUILDING_DARK_FIRST 49u          /* the Dark Tribe's own, mushroom farm to manakopter hall */
+#define BUILDING_DARK_LAST 52u
+#define OBJECT_KIND 0xcu                 /* a word: which settler, which building */
 #define PLAYER_COLOR 0x7d19c4u
 #define PLAYER_NAME 0x7d19ccu
 #define PLAYER_NAME_LENGTH 0x7d19d0u

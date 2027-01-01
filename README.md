@@ -112,7 +112,8 @@ None of it changes the game's rules, so two players may set it differently.
   differ in how patient they are.
 - Many leaping fish in the water: a good place for a fisher. No fish to be seen:
   little to catch.
-- The Dark Tribe as a computer opponent, also for two players together.
+- The Dark Tribe as a computer opponent, also for two players together. Or play it
+  yourself: you lead its army, the computer runs its farms and makes the warriors.
 - Saves by itself every ten minutes.
 - Carriers fetch goods in a more sensible order.
 
