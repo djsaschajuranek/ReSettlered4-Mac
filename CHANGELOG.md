@@ -4,7 +4,7 @@ What changed for players in each release, built from the commits between
 the release tags. Everything up to v1.2.5 is from the original,
 [fthomys/ReSettlered4](https://github.com/fthomys/ReSettlered4/releases).
 
-## v1.3.0 (2026-12-29)
+## v1.3.0 (2027-01-01)
 
 The first version of this fork, for the Mac.
 
