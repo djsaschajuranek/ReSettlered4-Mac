@@ -123,8 +123,6 @@ Folder...** and paste that path. A new build leaves them alone.
 - Saves by itself every ten minutes.
 - Carriers fetch goods in a more sensible order.
 
-The pages for the code exchange are in German only so far.
-
 ### Graphics
 - Finer pixels for the map, buildings, figures and menus. A small neural
   network draws them on your Mac from your own copy.

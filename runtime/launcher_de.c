@@ -203,6 +203,45 @@ static const char *const texts[T_COUNT] = {
         "Programm übersetzt.",
     [T_PROJECT_OPEN] = "Auf GitHub öffnen",
     [T_DISCORD] = "Discord beitreten",
+    [T_MEET_MESSAGE] = "Lust auf Siedler IV? Kopiere diese ganze Nachricht. Geh im Spiel auf „Mehrspieler“ (am Mac "
+        "danach auf die Weltkugel), dann auf „Code einfügen“:\n"
+        "%s",
+    [T_MEET_INVITATION] = "Ich habe unser Siedler-Spiel geladen, komm dazu! Kopiere diese ganze Nachricht. Geh im Spiel "
+        "auf „Mehrspieler“, dann auf die Weltkugel, dann auf „Code einfügen“. Klick danach auf „Meinen "
+        "Code kopieren“ und schick ihn mir zurück:\n"
+        "%s",
+    [T_MEET_NO_CODE_YET] = "Noch kein Code da. Prüfe das Internet.",
+    [T_MEET_COPIED] = "Kopiert. Füge die Nachricht jetzt in WhatsApp ein und schick sie ab.",
+    [T_MEET_NOT_COPIED] = "Das Kopieren hat nicht geklappt.",
+    [T_MEET_ACCEPTED] = "Code angenommen.",
+    [T_MEET_OWN] = "Das ist dein eigener Code. Kopiere die Nachricht vom anderen.",
+    [T_MEET_BROKEN] = "Der Code ist kaputt oder aus einer anderen Version. Ihr braucht beide dieselbe.",
+    [T_MEET_NONE] = "Kein passender Code. Kopiere die ganze Nachricht vom anderen.",
+    [T_MEET_NO_NETWORK] = "Das Netz lässt sich nicht öffnen.",
+    [T_MEET_WAIT] = "Einen Moment ...",
+    [T_MEET_READY] = "Bereit. Schick deinen Code.",
+    [T_MEET_SEARCHING] = "Suche den anderen ... %d s",
+    [T_MEET_CONNECTED] = "Verbunden! Antwort in %d ms",
+    [T_MEET_CHANGED] = "Deine Adresse hat sich geändert. Schick deinen Code noch einmal.",
+    [T_MEET_NO_ANSWER] = "Keine Antwort aus dem Internet. Prüfe die Verbindung.",
+    [T_MEET_BLOCKED] = "Haben beide den Code des anderen eingefügt? Dann lässt eines der Netze keine direkte Verbindung "
+        "zu. Versucht es in einem anderen WLAN.",
+    [T_MEET_STRICT] = "Dein Netz ist streng. Vielleicht klappt es nicht direkt.",
+    [T_MEET_INVITE_TITLE] = "Spieler einladen",
+    [T_MEET_INVITE_TEXT] = "1. Kopiere die Einladung und schick sie dem anderen, zum Beispiel über WhatsApp.\n"
+        "2. Er schickt dir seinen Code zurück. Kopiere ihn und klick hier auf „Code einfügen“.\n"
+        "3. Bei „Verbunden“ klicken beide auf „Weiter zum Spiel“.\n"
+        "4. Der andere bekommt den Spielstand und kommt von selbst dazu.",
+    [T_MEET_TITLE] = "Zu zweit spielen",
+    [T_MEET_TEXT] = "1. Kopiere deinen Code und schick ihn dem anderen, zum Beispiel über WhatsApp.\n"
+        "2. Kopiere die Nachricht vom anderen und klick hier auf „Code einfügen“.\n"
+        "3. Bei „Verbunden“ klicken beide auf „Weiter zum Spiel“.\n"
+        "4. Danach klickt einer auf „Erstellen“, der andere auf „Suche Host“ und dann auf das Spiel.\n"
+        "Bei einer Einladung geht Schritt 4 von selbst.",
+    [T_MEET_COPY_INVITE] = "Einladung kopieren",
+    [T_MEET_COPY_CODE] = "Meinen Code kopieren",
+    [T_MEET_PASTE] = "Code einfügen",
+    [T_MEET_GO] = "Weiter zum Spiel",
 };
 
 const Language language_de = {"de", "Deutsch", '.', true, texts};

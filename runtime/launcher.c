@@ -1968,12 +1968,6 @@ static void page_game_settings(void)
 }
 
 #ifdef MEET_PAGE
-/* German only, so far. The message is often read on a phone. */
-#define MEET_MESSAGE "Lust auf Siedler IV? Kopiere diese ganze Nachricht. Geh im Spiel auf „Mehrspieler“ " \
-                     "(am Mac danach auf die Weltkugel), dann auf „Code einfügen“:\n%s"
-#define INVITE_MESSAGE "Ich habe unser Siedler-Spiel geladen, komm dazu! Kopiere diese ganze Nachricht. Geh im " \
-                       "Spiel auf „Mehrspieler“, dann auf die Weltkugel, dann auf „Code einfügen“. " \
-                       "Klick danach auf „Meinen Code kopieren“ und schick ihn mir zurück:\n%s"
 #define MEET_NOTE_MS 5000
 
 static bool meet_connected, meet_invite;
@@ -1987,25 +1981,23 @@ static void meet_note(const char *s)
 
 static void meet_copy(void)
 {
-    char code[MEET_CODE_MAX], text[MEET_CODE_MAX + sizeof INVITE_MESSAGE];
+    char code[MEET_CODE_MAX], text[MEET_CODE_MAX + 512];
     if (!meet_own_code(code, sizeof code)) {
-        meet_note("Noch kein Code da. Prüfe das Internet.");
+        meet_note(tr(T_MEET_NO_CODE_YET));
         return;
     }
-    snprintf(text, sizeof text, meet_invite ? INVITE_MESSAGE : MEET_MESSAGE, code);
-    meet_note(SDL_SetClipboardText(text) ? "Kopiert. Füge die Nachricht jetzt in WhatsApp ein und schick sie ab."
-                                         : "Das Kopieren hat nicht geklappt.");
+    snprintf(text, sizeof text, tr(meet_invite ? T_MEET_INVITATION : T_MEET_MESSAGE), code);
+    meet_note(tr(SDL_SetClipboardText(text) ? T_MEET_COPIED : T_MEET_NOT_COPIED));
 }
 
 static void meet_paste(void)
 {
     char *text = SDL_GetClipboardText();
     switch (meet_other_code(text ? text : "")) {
-    case MEET_JOINED: meet_note("Code angenommen."); break;
-    case MEET_OWN_CODE: meet_note("Das ist dein eigener Code. Kopiere die Nachricht vom anderen."); break;
+    case MEET_JOINED: meet_note(tr(T_MEET_ACCEPTED)); break;
+    case MEET_OWN_CODE: meet_note(tr(T_MEET_OWN)); break;
     case MEET_NO_CODE:          /* S4M and a letter for the version (meet.c) */
-        meet_note(text && strstr(text, "S4M") ? "Der Code ist kaputt oder aus einer anderen Version. Ihr braucht beide dieselbe."
-                                              : "Kein passender Code. Kopiere die ganze Nachricht vom anderen.");
+        meet_note(tr(text && strstr(text, "S4M") ? T_MEET_BROKEN : T_MEET_NONE));
         break;
     }
     SDL_free(text);
@@ -2014,49 +2006,40 @@ static void meet_paste(void)
 static void page_meet(void)
 {
     MeetInfo i = {0};
-    char big[96] = "Das Netz lässt sich nicht öffnen.";
+    char big[96];
     const char *small = "";
     bool open = meet_state(&i), ready = open && i.state != MEET_PREPARING;
+    snprintf(big, sizeof big, "%s", tr(T_MEET_NO_NETWORK));
     if (open)
         switch (i.state) {
-        case MEET_PREPARING: snprintf(big, sizeof big, "Einen Moment ..."); break;
-        case MEET_READY: snprintf(big, sizeof big, "Bereit. Schick deinen Code."); break;
-        case MEET_SEARCHING: snprintf(big, sizeof big, "Suche den anderen ... %d s", i.searching_s); break;
-        case MEET_CONNECTED: snprintf(big, sizeof big, "Verbunden! Antwort in %d ms", i.rtt_ms); break;
+        case MEET_PREPARING: snprintf(big, sizeof big, "%s", tr(T_MEET_WAIT)); break;
+        case MEET_READY: snprintf(big, sizeof big, "%s", tr(T_MEET_READY)); break;
+        case MEET_SEARCHING: snprintf(big, sizeof big, tr(T_MEET_SEARCHING), i.searching_s); break;
+        case MEET_CONNECTED: snprintf(big, sizeof big, tr(T_MEET_CONNECTED), i.rtt_ms); break;
         }
     if (ready && i.state != MEET_CONNECTED) {
         if (i.code_changed)
-            small = "Deine Adresse hat sich geändert. Schick deinen Code noch einmal.";
+            small = tr(T_MEET_CHANGED);
         else if (!i.has_v4 && !i.has_v6)
-            small = "Keine Antwort aus dem Internet. Prüfe die Verbindung.";
+            small = tr(T_MEET_NO_ANSWER);
         else if (i.state == MEET_SEARCHING && i.searching_s >= 30)
-            small = "Haben beide den Code des anderen eingefügt? Dann lässt eines der Netze keine direkte "
-                    "Verbindung zu. Versucht es in einem anderen WLAN.";
+            small = tr(T_MEET_BLOCKED);
         else if (i.v4_symmetric && !i.has_v6)
-            small = "Dein Netz ist streng. Vielleicht klappt es nicht direkt.";
+            small = tr(T_MEET_STRICT);
     }
     if (status[0] && SDL_GetTicks() > meet_note_until)
         status[0] = 0;
     if (meet_invite)
-        sub_page("Spieler einladen",
-                 "1. Kopiere die Einladung und schick sie dem anderen, zum Beispiel über WhatsApp.\n"
-                 "2. Er schickt dir seinen Code zurück. Kopiere ihn und klick hier auf „Code einfügen“.\n"
-                 "3. Bei „Verbunden“ klicken beide auf „Weiter zum Spiel“.\n"
-                 "4. Der andere bekommt den Spielstand und kommt von selbst dazu.");
+        sub_page(tr(T_MEET_INVITE_TITLE), tr(T_MEET_INVITE_TEXT));
     else
-        sub_page("Zu zweit spielen",
-                 "1. Kopiere deinen Code und schick ihn dem anderen, zum Beispiel über WhatsApp.\n"
-                 "2. Kopiere die Nachricht vom anderen und klick hier auf „Code einfügen“.\n"
-                 "3. Bei „Verbunden“ klicken beide auf „Weiter zum Spiel“.\n"
-                 "4. Danach klickt einer auf „Erstellen“, der andere auf „Suche Host“ und dann auf das Spiel.\n"
-                 "Bei einer Einladung geht Schritt 4 von selbst.");
+        sub_page(tr(T_MEET_TITLE), tr(T_MEET_TEXT));
     ui_disabled(!ready);
-    if (sub_button(meet_invite ? "Einladung kopieren" : "Meinen Code kopieren"))
+    if (sub_button(tr(meet_invite ? T_MEET_COPY_INVITE : T_MEET_COPY_CODE)))
         meet_copy();
-    if (sub_button("Code einfügen"))
+    if (sub_button(tr(T_MEET_PASTE)))
         meet_paste();
     ui_disabled(i.state != MEET_CONNECTED);
-    if (sub_button("Weiter zum Spiel")) {
+    if (sub_button(tr(T_MEET_GO))) {
         meet_go();
         meet_connected = true;
         page = PAGE_MAIN;

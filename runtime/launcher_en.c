@@ -197,6 +197,45 @@ static const char *const texts[T_COUNT] = {
         "ReSettlered IV.",
     [T_PROJECT_OPEN] = "Open on GitHub",
     [T_DISCORD] = "Join Discord",
+    [T_MEET_MESSAGE] = "Fancy a game of The Settlers IV? Copy this whole message. In the game click “Multiplayer” (on a "
+        "Mac then the globe), then “Paste code”:\n"
+        "%s",
+    [T_MEET_INVITATION] = "I have loaded our Settlers game, come and join! Copy this whole message. In the game click "
+        "“Multiplayer”, then the globe, then “Paste code”. After that click “Copy my code” and send it "
+        "back to me:\n"
+        "%s",
+    [T_MEET_NO_CODE_YET] = "No code yet. Check your internet connection.",
+    [T_MEET_COPIED] = "Copied. Now paste the message into a messenger and send it.",
+    [T_MEET_NOT_COPIED] = "Copying did not work.",
+    [T_MEET_ACCEPTED] = "Code accepted.",
+    [T_MEET_OWN] = "That is your own code. Copy the other player's message.",
+    [T_MEET_BROKEN] = "The code is damaged or from another version. You both need the same one.",
+    [T_MEET_NONE] = "No code found. Copy the other player's whole message.",
+    [T_MEET_NO_NETWORK] = "The network cannot be opened.",
+    [T_MEET_WAIT] = "One moment ...",
+    [T_MEET_READY] = "Ready. Send your code.",
+    [T_MEET_SEARCHING] = "Looking for the other player ... %d s",
+    [T_MEET_CONNECTED] = "Connected! Answer in %d ms",
+    [T_MEET_CHANGED] = "Your address has changed. Send your code once more.",
+    [T_MEET_NO_ANSWER] = "No answer from the internet. Check your connection.",
+    [T_MEET_BLOCKED] = "Have you both pasted the other's code? Then one of the networks allows no direct connection. "
+        "Try another Wi-Fi.",
+    [T_MEET_STRICT] = "Your network is strict. A direct connection may not work.",
+    [T_MEET_INVITE_TITLE] = "Invite a player",
+    [T_MEET_INVITE_TEXT] = "1. Copy the invitation and send it to the other player, for example by messenger.\n"
+        "2. They send you their code. Copy it and click “Paste code” here.\n"
+        "3. At “Connected” you both click “On to the game”.\n"
+        "4. The other player gets the saved game and joins by itself.",
+    [T_MEET_TITLE] = "Play for two",
+    [T_MEET_TEXT] = "1. Copy your code and send it to the other player, for example by messenger.\n"
+        "2. Copy the other player's message and click “Paste code” here.\n"
+        "3. At “Connected” you both click “On to the game”.\n"
+        "4. Then one clicks “Create”, the other “Search host” and then the game.\n"
+        "With an invitation, step 4 happens by itself.",
+    [T_MEET_COPY_INVITE] = "Copy invitation",
+    [T_MEET_COPY_CODE] = "Copy my code",
+    [T_MEET_PASTE] = "Paste code",
+    [T_MEET_GO] = "On to the game",
 };
 
 const Language language_en = {"en", "English", 0, false, texts};

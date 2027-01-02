@@ -4,6 +4,10 @@ What changed for players in each release, built from the commits between
 the release tags. Everything up to v1.2.5 is from the original,
 [fthomys/ReSettlered4](https://github.com/fthomys/ReSettlered4/releases).
 
+## v1.3.2 (2027-01-02)
+
+- The page for the code exchange and the messages it copies are in English too.
+
 ## v1.3.1 (2027-01-02)
 
 - The Dark Tribe can be built and trained with: the game's own menus show its houses, settlers and specialists, with

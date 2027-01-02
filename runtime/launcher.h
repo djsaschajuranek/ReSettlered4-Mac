@@ -166,6 +166,33 @@ typedef enum {
     T_PROJECT_S2,
     T_PROJECT_OPEN,
     T_DISCORD,              /* the main page's button to the project's Discord server */
+    /* the code exchange of two players: the page, its notes and the messages it copies */
+    T_MEET_MESSAGE,         /* %s: the code; the message is often read on a phone */
+    T_MEET_INVITATION,      /* %s: the code */
+    T_MEET_NO_CODE_YET,
+    T_MEET_COPIED,
+    T_MEET_NOT_COPIED,
+    T_MEET_ACCEPTED,
+    T_MEET_OWN,
+    T_MEET_BROKEN,
+    T_MEET_NONE,
+    T_MEET_NO_NETWORK,
+    T_MEET_WAIT,
+    T_MEET_READY,
+    T_MEET_SEARCHING,       /* %d: seconds */
+    T_MEET_CONNECTED,       /* %d: milliseconds */
+    T_MEET_CHANGED,
+    T_MEET_NO_ANSWER,
+    T_MEET_BLOCKED,
+    T_MEET_STRICT,
+    T_MEET_INVITE_TITLE,
+    T_MEET_INVITE_TEXT,
+    T_MEET_TITLE,
+    T_MEET_TEXT,
+    T_MEET_COPY_INVITE,
+    T_MEET_COPY_CODE,
+    T_MEET_PASTE,
+    T_MEET_GO,
     T_COUNT
 } Text;
 
