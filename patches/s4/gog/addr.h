@@ -532,6 +532,13 @@
 #define SQUAD_MARCH 3u
 #define SQUAD_FIGHT 4u
 #define SQUAD_MEMBERS 0x10u             /* a list, the unit's id first, the next at +0x10 */
+#define SQUAD_VT_GOAL 0x2cu             /* in its vtable: (place) sets where the walk ends, ret 4 */
+#define SQUAD_STEP 0x35u                /* a byte: what it does now */
+#define SQUAD_STEP_NEXT 0x36u           /* a byte: the step after the walk */
+#define SQUAD_IS 0x37u                  /* a byte: 2 on the way, 5 there, 1 idle */
+#define SQUAD_STEP_WALK 0x66u
+#define SQUAD_STEP_THERE 6u
+#define SQUAD_IS_WALKING 2u
 #define MAP_OBJECTS 0x738a4cu
 #define OBJECT_BUILDING 0xcu
 #define MAP_SIZE 0x6829a8u

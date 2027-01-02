@@ -4,6 +4,11 @@ What changed for players in each release, built from the commits between
 the release tags. Everything up to v1.2.5 is from the original,
 [fthomys/ReSettlered4](https://github.com/fthomys/ReSettlered4/releases).
 
+## v1.3.3 (2027-01-02)
+
+- The scouts of the computer players walk into the settlement they look for. Until now they stopped outside its land and
+  came home with nothing. Expect more attacks than before. Two players need the same version.
+
 ## v1.3.2 (2027-01-02)
 
 - The page for the code exchange and the messages it copies are in English too.

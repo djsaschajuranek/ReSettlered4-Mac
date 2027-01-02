@@ -27,8 +27,8 @@ static void random_bytes(void *p, size_t n);
  * 7 ended the game when the last enemies made peace, 8 had no warning at a computer player's border,
  * 9 let an army search on after peace and dropped what old saves held in piles of more than eight,
  * B had no scouts and took the nearest tower for no better than a far one, C no Dark Tribe for a person,
- * D none that he could build and train with, E only farms for it */
-#define CODE_PREFIX "S4MF."
+ * D none that he could build and train with, E only farms for it, F scouts that stopped outside the settlement */
+#define CODE_PREFIX "S4MG."
 #define TOKEN 8
 #define MAX_CANDS 12
 #define RING 300                /* 30 seconds of pings */

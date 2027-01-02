@@ -335,14 +335,26 @@ static bool next_leg(uint32_t agent, uint32_t ai, uint32_t p, uint32_t from)
     return true;
 }
 
-/* sends the squads of the attack to its place */
+/* The order to march ends where an army gathers, outside the enemy's land and mostly 45 fields or more from the place.
+ * Scouts go on to the place itself. */
+static void all_the_way(uint32_t squad, uint32_t to)
+{
+    call(RD(RD(squad) + SQUAD_VT_GOAL), squad, 1, to, 0, 0);
+    WB(squad + SQUAD_STEP, SQUAD_STEP_WALK);
+    WB(squad + SQUAD_STEP_NEXT, SQUAD_STEP_THERE);
+    WB(squad + SQUAD_IS, SQUAD_IS_WALKING);
+}
+
+/* sends the scouts to the place of the attack */
 static void march(uint32_t agent, uint32_t ai)
 {
     uint32_t to = RD(agent + ATTACK_Y) << 16 | RD(agent + ATTACK_X);
     for (uint32_t s = RD(ai + AI_FIGHTING_SQUADS), next; s; s = next) {
         next = RD(s + 0x24);
-        if ((int32_t)RD(s + 0xc) > 0 && (RD(s + 0x38) >> 4 & 0xff) == SQUAD_MARCH)
+        if ((int32_t)RD(s + 0xc) > 0 && (RD(s + 0x38) >> 4 & 0xff) == SQUAD_MARCH) {
             call(RD(RD(s) + 0x20), s, 3, SQUAD_MARCH, to, 0);
+            all_the_way(s, to);
+        }
     }
 }
 
@@ -430,7 +442,7 @@ static void find_by_sight(uint32_t p)
         WD(ARMY_STRENGTH + q * ARMY_SIZE, real[q]);
 }
 
-/* The trip is over, the scouts are home or dead. What they saw counts if it was enough, and the AI makes up its mind;
+/* The trip is over, the scouts turn back or are dead. What they saw counts if it was enough, and the AI makes up its mind;
  * otherwise the enemy stays out of the question. */
 static void scouts_judge(uint32_t p)
 {
@@ -482,9 +494,14 @@ MOD_REPLACE(FN_ATTACK_FIND)
 /* the scouts are one squad */
 MOD_REPLACE(FN_ATTACK_SEND)
 {
-    if (searching[ai_player(RD(ECX + ATTACK_AI))])
+    uint32_t agent = ECX, ai = RD(agent + ATTACK_AI);
+    bool scouts = searching[ai_player(ai)];
+    if (scouts)
         WD(ESP + 4, 1);
     MOD_ORIGINAL(FN_ATTACK_SEND);
+    for (uint32_t s = scouts ? RD(ai + AI_FIGHTING_SQUADS) : 0; s; s = RD(s + 0x24))
+        if ((int32_t)RD(s + 0xc) > 0 && (RD(s + 0x38) >> 4 & 0xff) == SQUAD_MARCH)
+            all_the_way(s, RD(agent + ATTACK_Y) << 16 | RD(agent + ATTACK_X));
 }
 
 static void scouts_end(uint32_t agent, uint32_t p)
