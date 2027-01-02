@@ -1271,10 +1271,10 @@ static void same_snow(Pic *p, const Pic *b, int off)
     int w = p->pub.w, bw = b->pub.w, other = 0, from = SDL_max(off, 0), to = SDL_min(w, bw + off);
     for (int x = from; x < to; x++)
         other += abs(p->reach[x * 2] - b->reach[(x - off) * 2]) > 3;
+    p->ax = b->ax + off, p->ay = b->ay;     /* its plan knows better (house_snow.h) */
+    p->pub.ax = p->ax, p->pub.ay = p->ay;
     if (p->pub.h != b->pub.h || other * 6 > to - from)
         return;
-    p->ax = b->ax + off, p->ay = b->ay;
-    p->pub.ax = p->ax, p->pub.ay = p->ay;
     for (int x = from; x < to; x++)
         p->reach[x * 2] = b->reach[(x - off) * 2], p->reach[x * 2 + 1] = b->reach[(x - off) * 2 + 1];
 }

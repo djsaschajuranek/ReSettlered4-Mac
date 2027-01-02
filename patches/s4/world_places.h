@@ -213,7 +213,7 @@ static void place_own(const unsigned char *file, int x0, int y0, int *w, int *h)
 static bool place_theirs(int job, float size, int fx, int fy, float burns)
 {
     int w = 0, h = 0, low = 0, left = 9999, right = 0;
-    uint32_t *from = vehicle_picture(opt.game_dir, SCENERY_SET, job, &w, &h);
+    uint32_t *from = game_picture(opt.game_dir, SCENERY_FILE, job, 0, &w, &h);
     if (!from || w > 1000 || h > 1000) {
         rt_log("no great places: picture %d cannot be read", job);
         free(from);

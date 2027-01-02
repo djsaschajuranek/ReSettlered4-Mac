@@ -186,6 +186,9 @@ void panel_slide_frame(void);
 PanelPointer panel_grip(uint32_t event, int x, int y);
 int panel_pointer_dx(void);
 int panel_shown_x(uint32_t dialog_type, int x);
+/* the Dark Tribe's pages in the side panel (dark_view.c): into the GUI set just loaded, and now and then */
+void dark_set(uint32_t set);
+void dark_tick(void);
 void panel_draw_room(void);
 /* the pointer from beside a small button onto it (reach.c), in GuiEngine's lines */
 void gui_reach(int *x, int *y);

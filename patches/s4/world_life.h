@@ -769,6 +769,23 @@ static void draw_sized(void)
     water_mesh.n = 0;
 }
 
+/* Round the Manacopter the player has chosen, as the game marks only what it lets him choose itself. */
+static void chosen_copter(void)
+{
+    uint32_t ids = RD(SELECTION_BEGIN), o = ids && RD(SELECTION_END) != ids ? RD(MAP_OBJECTS + RW(ids) * 4) : 0;
+    if (!o || RD(o) != VT_COPTER || RB(o + COPTER_STATE) & 1)
+        return;
+    int cx = (int)(RD(o + OBJ_PLACE) & 0xffff), cy = (int)(RD(o + OBJ_PLACE) >> 16);
+    float x = ((float)cx - (float)cy / 2) * 24 - 21, t = world.v[0][0];
+    float y = (float)cy * 12 + (float)RB(RD(MAP_CELLS) + cell_at(cx, cy) * 4) * cam.lift / world.v[0][1] - 14;
+    for (int i = 0; i < 24; i++) {
+        float a = t * 0.3f + (float)i * 6.2832f / 24;
+        sized(ART_SPOT, to_x(x + 78 * cosf(a)), to_y(y + 42 * sinf(a)), false, 3, 1, 1);
+    }
+    draw_sized();
+    light(to_x(x), to_y(y), 90, 0.62f, 0.95f, 0.22f, 0.25f);
+}
+
 /* From far out great flocks cross the land, high up and so larger than the birds below: a wedge of
  * wild geese, or starlings that turn as one cloud. */
 #define HIGH_BIRDS 110
@@ -959,31 +976,72 @@ static void water_birds(float open)
 /* A ship that ran aground: at most one in a stretch of coast, and not on every one. The places come from the map alone,
  * so that they are the same in every game on it. */
 #define WRECK_LAND 72                   /* cells */
-static struct { uint16_t x, y; bool there; } wrecks[16][16];
+static struct { uint16_t x, y; bool there; } wrecks[16][16], boats[16][16];
+
+/* one of the game's plants, or its posts along a border */
+static bool grows_here(uint32_t at)
+{
+    for (int l = 0; l < 2; l++) {
+        uint32_t id = RW(RD(l ? MAP_LAYER_LOWER : MAP_LAYER_UPPER) + at * 2), o = id ? RD(MAP_OBJECTS + id * 4) : 0;
+        if (o && (RD(o) == VT_DECO || RD(o) == VT_TREE || RD(o) == VT_STONE))
+            return true;
+    }
+    return false;
+}
+static uint32_t owner_of(uint32_t at) { return RD(LANDS + RW(RD(LAND_OF_CELL_PTR) + at * 2) * LAND_SIZE) & 15; }
+static bool border_here(uint32_t at) { return houses_show(at) && (owner_of(at) != owner_of(at + 1) || owner_of(at) != owner_of(at + RD(MAP_WIDTH))); }
+
+/* room for a whole boat on the dry beach */
+static bool boat_fits(uint32_t n, int x, int y)
+{
+    static const int8_t foot[11][2] = {{-1, 2}, {-3, 0}, {3, 0}, {-2, 0}, {2, 0}, {-1, -2}, {1, 2}, {1, -1}, {-1, 1}, {-2, -2}, {2, 2}};
+    for (int i = 0; i < 11; i++)
+        if (shore[(uint32_t)(y + foot[i][1]) * n + (uint32_t)(x + foot[i][0])] > (i ? 124 : 127))
+            return false;
+    for (int i = 0; i < 77; i++)
+        if (grows_here((uint32_t)(y + i / 11 - 3) * n + (uint32_t)(x + i % 11 - 5)))
+            return false;
+    return true;
+}
 
 static void find_wrecks(uint32_t map, uint32_t n)
 {
-    static float best[16][16];
-    memset(wrecks, 0, sizeof wrecks);
+    static float best[16][16], most[16][16];
+    memset(wrecks, 0, sizeof wrecks), memset(boats, 0, sizeof boats);
     for (uint32_t y = 8; y + 8 < n; y++)
         for (uint32_t x = 8; x + 8 < n; x++) {
             uint32_t at = y * n + x, j = SDL_min(y / WRECK_LAND, 15), i = SDL_min(x / WRECK_LAND, 15);
             int far = (int)shore[at] - 128;
-            if (water[at] != WATER_SEA || far < 7 || far > 13 || hash1(j * 16 + i, 151) > 0.60f)
+            float lies = hash1(at, 161);
+            if (water[at] == WATER_SEA && far <= -9 && far >= -30 && RB(map + at * 4 + 1) == 48 && hash1(j * 16 + i, 155) < 0.6f && (!boats[j][i].there || lies > most[j][i]) && boat_fits(n, (int)x, (int)y))
+                most[j][i] = lies, boats[j][i].x = (uint16_t)x, boats[j][i].y = (uint16_t)y, boats[j][i].there = true;
+            if (water[at] != WATER_SEA || far < 10 || far > 24 || hash1(j * 16 + i, 151) > 0.60f)
                 continue;
             float own = 1 + hash1(at, 152);
             if (wrecks[j][i].there && own <= best[j][i])
+                continue;
+            /* she is as long as a dozen cells, and afloat or aground in the shallows with all of them */
+            bool dry = false;
+            for (int k = -6; k <= 6 && !dry; k += 2)
+                dry = shore[y * n + SDL_clamp((int)x + k, 0, (int)n - 1)] < 131;
+            if (dry)
                 continue;
             /* sand on one side, open sea on the other */
             int sand = 0, sea = 0;
             for (int k = 0; k < 8; k++) {
                 static const int way[8][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, -1}, {4, 2}, {-4, -2}};
-                uint32_t o = (uint32_t)((int)y + way[k][1] * 4 / (k > 5 ? 4 : 1)) * n + (uint32_t)((int)x + way[k][0] * 4 / (k > 5 ? 4 : 1));
+                uint32_t o = (uint32_t)((int)y + way[k][1] * 7 / (k > 5 ? 4 : 1)) * n + (uint32_t)((int)x + way[k][0] * 7 / (k > 5 ? 4 : 1));
                 sand += RB(map + o * 4 + 1) == 48, sea += (int)shore[o] - 128 > 14 && water[o] == WATER_SEA;
             }
             if (sand && sea > 1)
                 best[j][i] = own, wrecks[j][i].x = (uint16_t)x, wrecks[j][i].y = (uint16_t)y, wrecks[j][i].there = true;
         }
+    /* none beside a ship */
+    for (int k = 0; k < 256 * 9; k++) {
+        int j = k / 9 / 16, i = k / 9 % 16, j2 = SDL_clamp(j + k % 9 / 3 - 1, 0, 15), i2 = SDL_clamp(i + k % 3 - 1, 0, 15);
+        if (wrecks[j2][i2].there && abs(wrecks[j2][i2].x - boats[j][i].x) < 18 && abs(wrecks[j2][i2].y - boats[j][i].y) < 14)
+            boats[j][i].there = false;
+    }
 }
 
 static void draw_wrecks(float share)
@@ -1023,32 +1081,65 @@ static void draw_wrecks(float share)
             /* the swell breaks along her side */
             for (int k = 0; k < 13 && winter < 0.4f; k++) {
                 float u = t * 0.30f + hash1(at + (uint32_t)k, 154), a = u - floorf(u), along = ((float)k - 6) / 6.5f;
+                if (shore[cell_at(x + (int)roundf(along * half * z / cam.sx), y)] <= 129)
+                    continue;
                 sized(ART_FOAM + SDL_min(3, (int)(a * 4)), px + along * half * z, py + ((left ? along : -along) * 5 + 3 + 5 * a) * z, k & 1, 1.0f, shade * 0.95f, 0.62f * sinf(a * 3.14f) * share);
             }
         }
 }
 
-/* What the beach has only now and then, by the number of its cell: cargo that was washed up, a boat, and small life */
+/* under a boat or a wreck */
+static bool boat_here(int x, int y)
+{
+    for (int k = 0; k < 9; k++) {
+        int j = y / WRECK_LAND + k / 3 - 1, i = x / WRECK_LAND + k % 3 - 1;
+        if (j < 0 || i < 0 || j > 15 || i > 15)
+            continue;
+        float dy = (float)(y - boats[j][i].y) / 2, dx = (float)(x - boats[j][i].x) - dy, wy = (float)(y - wrecks[j][i].y) / 2, wx = (float)(x - wrecks[j][i].x) - wy;
+        if ((boats[j][i].there && dx * dx / 6.8f + dy * dy / 4 < 1) || (wrecks[j][i].there && wx * wx / 25 + wy * wy / 4 < 1))
+            return true;
+    }
+    return false;
+}
+
+static void draw_boats(float share)
+{
+    uint32_t map = RD(MAP_CELLS), n = RD(MAP_WIDTH);
+    if (!shore_n || shore_n != n || !lit || lit_n != n)
+        return;
+    for (int k = 0; k < 256; k++) {
+        int x = boats[k / 16][k % 16].x, y = boats[k / 16][k % 16].y;
+        uint32_t at = (uint32_t)y * n + (uint32_t)x, c = map + at * 4;
+        float px, py;
+        bool taken = !boats[k / 16][k % 16].there || game_light(c) < 0.02f || lit[at] < 0.04f;
+        /* a shipyard or a jetty needs the place */
+        for (int i = 0; i < 99 && !taken; i++) {
+            uint32_t o = cell_at(x + i % 11 - 5, y + i / 11 - 4);
+            taken = stands_here(o) || house_ground(o) || border_here(o);
+        }
+        if (taken)
+            continue;
+        cell_place(x, y, c, &px, &py);
+        /* the next stretches of coast have other ones */
+        sized(ART_BOAT + (k / 16 * 3 + k % 16 * 5) % BOATS * 2 + (world.v[2][2] > 0.35f), px, py, false, 1, ground_shade(at), share * (1 - ramp((float)wear[at], 20, 70)));
+    }
+}
+
+/* What the beach has only now and then, by the number of its cell: cargo that was washed up, and small life */
 static void beach_find(uint32_t at, int x, int y, uint32_t c, int age, float share)
 {
     float r = hash1(at, 160), own = hash1(at, 161), t = world.v[0][0], z = world.v[0][1], px, py, shade = ground_shade(at);
-    float alpha = stands_here(at) ? 0 : share * (1 - ramp((float)wear[at], 20, 70));
+    float alpha = stands_here(at) || boat_here(x, y) ? 0 : share * (1 - ramp((float)wear[at], 20, 70));
     if (r > 0.16f || alpha <= 0.02f)
         return;
     cell_place(x, y, c, &px, &py);
     bool left = own < 0.5f;
     if (r < 0.056f) {
-        static const float size[5] = {0.62f, 0.60f, 0.95f, 1.25f, 1.05f};
-        int what = r < 0.012f ? 0 : r < 0.021f ? 1 : r < 0.026f ? 2 : r < 0.031f ? 3 : 4;
-        if (what != 4 || age < 2)
-            sized(ART_CARGO + what, px, py, left, size[what], shade * (age == 2 ? 1.1f : 1), alpha);
-    } else if (r < 0.064f) {
-        /* it is longer than its cell: a shipyard or a jetty needs the place */
-        for (int b = -5; b <= 5; b++)
-            for (int a = -5; a <= 5; a++)
-                if (stands_here(cell_at(x + a, y + b)))
-                    return;
-        sized(ART_BOAT + (age == 2), px, py - 4 * z, left, 1.7f, shade, alpha);
+        int what = r < 0.012f ? left : r < 0.021f ? 2 + left : r < 0.026f ? 5 : r < 0.031f ? 4 : 6;
+        if (what < CARGOS)
+            sized(ART_CARGO + what * 2 + (age == 2), px, py, false, 1, shade, alpha);
+        else if (age < 2)
+            sized(ART_FIND + what - CARGOS, px, py, left, 1, shade, alpha);
     } else if (age == 2 || z < 0.55f)
         return;                         /* the small ones stay away in winter */
     else if (r < 0.110f) {
@@ -1074,6 +1165,100 @@ static void beach_find(uint32_t at, int x, int y, uint32_t c, int age, float sha
     }
 }
 
+/* What grows and lies at a cell by the water: a picture's number, -1 for nothing, A_FIND for what the beach has only now and then. */
+#define A_FIND -2
+static int shore_art(uint32_t at, int x, int y, int age)
+{
+    int far = (int)shore[at] - 128, type = RB(RD(MAP_CELLS) + at * 4 + 1), art = -1;
+    float r = hash1(at, 90), own = hash1(at, 92), group = hash1((uint32_t)(x / 5 * 4099 + y / 7), 91);
+    bool land = far < 0, sand = type == 48, meadow = type >= 16 && type <= 25;
+    int two = hash1(at, 94) < 0.5f, one = (int)(hash1(at, 97) * 2.99f);
+#define LEANS(what) (what) + (age * 2 + two) * 3
+#define ROCKS(which) ART_STONES + (which) * 2 + (age == 2)
+    if (water[at] == WATER_RIVER && land && meadow && far >= -12) {
+        /* every few steps the bank is another: a bed of reeds, stones, bushes, irises, or nearly bare */
+        bool edge = far >= -8;
+        if (group < 0.22f)
+            art = edge && r < 0.40f ? LEANS(ART_RUSH) : r < 0.52f ? LEANS(ART_SEDGE) : r < 0.58f ? ROCKS(2) : -1;
+        else if (group < 0.42f)
+            art = r < 0.24f ? ROCKS(one) : r < 0.30f ? ART_LOG + two * 2 + (age == 2) : r < 0.42f ? LEANS(ART_SEDGE) : r < 0.47f ? ART_FERN + age * 3 : -1;
+        else if (group < 0.62f)
+            art = r < 0.09f ? LEANS(ART_BUSH) : r < 0.24f ? ART_FERN + age * 3 : r < 0.33f ? ROCKS(2) : r < 0.42f ? LEANS(ART_SEDGE) : -1;
+        else if (group < 0.80f)
+            art = edge && r < 0.30f ? LEANS(ART_IRIS) : r < 0.42f ? LEANS(ART_SEDGE) : r < 0.48f ? ROCKS(2) : -1;
+        else
+            art = r < 0.08f ? ROCKS(2) : r < 0.16f ? LEANS(ART_SEDGE) : -1;
+    } else if (water[at] == WATER_RIVER && !land) {
+        if (group < 0.22f && far > 2 && r < 0.22f && !age)
+            art = ART_LILY + one;
+        else if (group >= 0.22f && group < 0.62f && r < 0.07f)
+            art = ROCKS(2);
+    } else if (water[at] == WATER_LAKE && land && (sand || meadow) && far >= -20) {
+        if (group < 0.5f && far >= -9 && r < 0.45f)
+            art = LEANS(ART_RUSH);
+        else if (r < 0.20f)
+            art = LEANS(ART_SEDGE);
+        else if (r < 0.28f && group > 0.5f)
+            art = far >= -9 ? LEANS(ART_IRIS) : meadow ? LEANS(ART_BUSH) : -1;
+        else if (r < 0.34f)
+            art = ROCKS(one);
+    } else if (water[at] == WATER_LAKE && !land) {
+        if (group < 0.5f && far <= 9 && r < 0.60f)
+            art = LEANS(ART_RUSH);
+        else if (group > 0.30f && group < 0.78f && far > 6 && r < 0.30f && !age)
+            art = ART_LILY + one;
+    } else if (water[at] == WATER_SEA && land && sand) {
+        /* the sea threw cargo up a little higher than what lies at its edge */
+        if (far < -9 && far >= -16 && r > 0.62f && hash1(at, 160) < 0.031f)
+            art = A_FIND;
+        else if (far < -10 && r > 0.20f) {
+            if (group < 0.70f && r < 0.62f)
+                art = LEANS(ART_DUNE);
+        } else if (r < 0.09f)
+            art = age < 2 ? ART_SHELL + one : -1;
+        else if (r < 0.16f)
+            art = ART_PEBBLE + (int)(own * ((float)PEBBLES - 0.01f)) * 2 + (age == 2);
+        else if (r < 0.20f)
+            art = ART_DRIFT + (int)(own * ((float)DRIFTS - 0.01f)) * 2 + (age == 2);
+        else if (r < 0.235f && far >= -7)
+            art = ART_WEED + one * 2 + (age == 2);
+        else if (r > 0.55f && far >= -9)
+            art = A_FIND;
+    }
+#undef LEANS
+#undef ROCKS
+    return art;
+}
+
+/* trunks, rocks and cargo: they need a place of their own */
+static bool large_thing(int art, uint32_t at)
+{
+    return (art >= ART_DRIFT && art < ART_SWAN) || (art >= ART_STONES && art < ART_GHOST) || (art == A_FIND && hash1(at, 160) < 0.031f);
+}
+
+/* nothing lies on a large thing or against it, and none of them half in the sea */
+static bool crowded(int art, uint32_t at, int x, int y, uint32_t n)
+{
+    bool large = large_thing(art, at);
+    if (x < 3 || y < 2 || x + 3 >= (int)n || y + 2 >= (int)n)
+        return true;
+    uint32_t wide = art == A_FIND ? 1 : 2;        /* cargo is smaller than a trunk */
+    if (large && water[at] == WATER_SEA && SDL_max(SDL_max(shore[at - wide], shore[at + wide]), SDL_max(shore[at - n], SDL_max(shore[at + n], shore[at + n + 1]))) > 127)
+        return true;
+    for (int k = 0; k < 35; k++) {
+        int dx = k % 7 - 3, dy = k / 7 - 2;
+        uint32_t o = at + (uint32_t)(dy * (int)n + dx);
+        if (large && abs(dx) < 3 && abs(dy) < 2 && border_here(o))
+            return true;
+        if (o == at || abs(2 * dx - dy) >= 6)
+            continue;
+        int other = shore_art(o, x + dx, y + dy, 0), first = (other == A_FIND) - (art == A_FIND);        /* cargo is rare: trunks make room for it */
+        if (large_thing(other, o) && (!large || first > 0 || (!first && o < at)))
+            return true;
+    }
+    return false;
+}
+
 /* What grows and lies at the water, by its kind: reeds, grass and flowers at a river; reeds and lilies in a lake;
  * shells, stones, driftwood and dry grass on the sea's beach. Each belongs to its cell and never moves. */
 static void shore_things(float share)
@@ -1086,71 +1271,23 @@ static void shore_things(float share)
     for (int y = SDL_max(y0, 1); y <= y1 && y < (int)n - 1; y++) {
         int x0 = (int)floorf(-cam.x0 / cam.sx + (float)(y & ~1) / 2) - 1;
         for (int x = SDL_max(x0, 1); x < x0 + cols && x < (int)n - 1; x++) {
-            uint32_t at = (uint32_t)y * n + (uint32_t)x, c = map + at * 4, type = RB(c + 1);
+            uint32_t at = (uint32_t)y * n + (uint32_t)x, c = map + at * 4;
             int far = (int)shore[at] - 128;
             if (far < -26 || far > 24 || game_light(c) < 0.02f || lit[at] < 0.04f)
                 continue;
-            float r = hash1(at, 90), own = hash1(at, 92), group = hash1((uint32_t)(x / 5 * 4099 + y / 7), 91), size = 1.35f + 0.35f * hash1(at, 93);
+            float own = hash1(at, 92), size = 1.35f + 0.35f * hash1(at, 93);
             /* each at its own time */
-            int age = winter > 0.12f + 0.6f * own ? 2 : autumn > 0.12f + 0.7f * own ? 1 : 0, art = -1;
-            bool land = far < 0, sand = type == 48, meadow = type >= 16 && type <= 25;
-            int two = hash1(at, 94) < 0.5f, one = (int)(hash1(at, 97) * 2.99f);
-#define LEANS(what) (what) + (age * 2 + two) * 3
-#define STONES(which) ART_STONES + age * 3 + (which)
-            if (water[at] == WATER_RIVER && land && meadow && far >= -12) {
-                /* every few steps the bank is another: a bed of reeds, stones, bushes, irises, or nearly bare */
-                bool edge = far >= -8;
-                if (group < 0.22f)
-                    art = edge && r < 0.40f ? LEANS(ART_RUSH) : r < 0.52f ? LEANS(ART_SEDGE) : r < 0.58f ? STONES(2) : -1;
-                else if (group < 0.42f)
-                    art = r < 0.24f ? STONES(one) : r < 0.30f ? ART_LOG + age : r < 0.42f ? LEANS(ART_SEDGE) : r < 0.47f ? ART_FERN + age * 3 : -1;
-                else if (group < 0.62f)
-                    art = r < 0.09f ? LEANS(ART_BUSH) : r < 0.24f ? ART_FERN + age * 3 : r < 0.33f ? STONES(2) : r < 0.42f ? LEANS(ART_SEDGE) : -1;
-                else if (group < 0.80f)
-                    art = edge && r < 0.30f ? LEANS(ART_IRIS) : r < 0.42f ? LEANS(ART_SEDGE) : r < 0.48f ? STONES(2) : -1;
-                else
-                    art = r < 0.08f ? STONES(2) : r < 0.16f ? LEANS(ART_SEDGE) : -1;
-            } else if (water[at] == WATER_RIVER && !land) {
-                if (group < 0.22f && far > 2 && r < 0.22f && !age)
-                    art = ART_LILY + one;
-                else if (group >= 0.22f && group < 0.62f && r < 0.07f)
-                    art = STONES(2);
-            } else if (water[at] == WATER_LAKE && land && (sand || meadow) && far >= -20) {
-                if (group < 0.5f && far >= -9 && r < 0.45f)
-                    art = LEANS(ART_RUSH);
-                else if (r < 0.20f)
-                    art = LEANS(ART_SEDGE);
-                else if (r < 0.28f && group > 0.5f)
-                    art = far >= -9 ? LEANS(ART_IRIS) : meadow ? LEANS(ART_BUSH) : -1;
-                else if (r < 0.34f)
-                    art = STONES(one);
-            } else if (water[at] == WATER_LAKE && !land) {
-                if (group < 0.5f && far <= 9 && r < 0.60f)
-                    art = LEANS(ART_RUSH);
-                else if (group > 0.30f && group < 0.78f && far > 6 && r < 0.30f && !age)
-                    art = ART_LILY + one;
-            } else if (water[at] == WATER_SEA && land && sand) {
-                if (far < -10 && r > 0.20f) {
-                    if (group < 0.70f && r < 0.62f)
-                        art = LEANS(ART_DUNE);
-                } else if (r < 0.09f)
-                    art = age < 2 ? ART_SHELL + one : -1;
-                else if (r < 0.16f)
-                    art = ART_PEBBLE + (age == 2);
-                else if (r < 0.20f)
-                    art = ART_DRIFT + (age == 2);
-                else if (r < 0.34f && far >= -7)
-                    art = ART_WEED + one;
-                else if (r > 0.55f && far >= -9)
-                    beach_find(at, x, y, c, age, share);
-            }
-#undef LEANS
-#undef STONES
-            bool tall = art >= ART_RUSH && art < ART_LILY;
-            if (art < 0)
+            int age = winter > 0.12f + 0.6f * own ? 2 : autumn > 0.12f + 0.7f * own ? 1 : 0, art = shore_art(at, x, y, age);
+            bool land = far < 0;
+            if (art == -1 || crowded(art, at, x, y, n))
                 continue;
+            if (art == A_FIND) {
+                beach_find(at, x, y, c, age, share);
+                continue;
+            }
+            bool tall = art >= ART_RUSH && art < ART_LILY;
             /* not where somebody walks, builds or something stands already */
-            bool taken = stands_here(at);
+            bool taken = stands_here(at) || boat_here(x, y);
             for (int k = 0; k < 9 && land && !taken; k++)
                 taken = house_ground(at + (uint32_t)(k / 3) * n + (uint32_t)(k % 3) - n - 1);
             float alpha = taken ? 0 : share * (1 - ramp((float)wear[at], 20, 70)), px, py;
@@ -1164,7 +1301,9 @@ static void shore_things(float share)
                 art += wind > 0.55f ? 2 : wind < -0.55f ? 0 : 1;
                 py -= (float)arts[art].h * z / 4 * (art >= ART_BUSH ? 1 : size);
             }
-            sized(art, px, py, own > 0.5f, art >= ART_STONES ? size : art >= ART_BUSH && art < ART_LILY ? 1 + 0.1f * (float)(int)(own * 2.99f) : art >= ART_SHELL ? size * 1.5f : art >= ART_LILY ? size * 1.2f : size, ground_shade(at), alpha);
+            /* rendered ones: their shadow belongs to them, and their dots are the right size */
+            bool lies = (art >= ART_PEBBLE && art < ART_SWAN) || (art >= ART_STONES && art < ART_GHOST) || (art >= ART_WEED && art < ART_TURTLE);
+            sized(art, px, py, own > 0.5f && !lies, lies ? 1 : art >= ART_STONES ? size : art >= ART_BUSH && art < ART_LILY ? 1 + 0.1f * (float)(int)(own * 2.99f) : art >= ART_SHELL ? size * 1.5f : art >= ART_LILY ? size * 1.2f : size, ground_shade(at), alpha);
         }
     }
 }
@@ -1278,7 +1417,7 @@ static void on_the_water(void)
     if (near > 0.02f && open > 0.05f)
         water_birds(open * near);
     if (near > 0.02f)
-        shore_things(near), draw_wrecks(near);
+        draw_boats(near), shore_things(near), draw_wrecks(near);
     wonders_below();
     if (!water_mesh.n)
         return;

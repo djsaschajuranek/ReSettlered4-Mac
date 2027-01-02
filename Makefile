@@ -276,11 +276,12 @@ $(BUILD)/fonts.c: $(BIN2C) $(FONTS)
 	$(BIN2C) font_cinzel third_party/cinzel/Cinzel-Black.ttf >> $@.tmp
 	mv $@.tmp $@
 
-$(BUILD)/world_data.c: $(BIN2C) runtime/world.metal assets/sharp/animevideov3-x4.f16 assets/world/ruin.pic assets/world/rock.pic
+$(BUILD)/world_data.c: $(BIN2C) runtime/world.metal assets/sharp/animevideov3-x4.f16 assets/world/ruin.pic assets/world/rock.pic assets/world/finds.pic
 	$(BIN2C) world_metal runtime/world.metal > $@.tmp
 	$(BIN2C) sharp_weights assets/sharp/animevideov3-x4.f16 >> $@.tmp
 	$(BIN2C) world_ruin assets/world/ruin.pic >> $@.tmp
 	$(BIN2C) world_rock assets/world/rock.pic >> $@.tmp
+	$(BIN2C) world_finds assets/world/finds.pic >> $@.tmp
 	mv $@.tmp $@
 
 $(BUILD)/world_data.o: $(BUILD)/world_data.c

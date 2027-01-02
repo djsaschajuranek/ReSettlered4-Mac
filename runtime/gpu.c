@@ -1281,7 +1281,7 @@ static void add_sprite(GpuTex *target, GpuTex *tex, const Vertex *v, uint32_t n,
         {pic ? (float)pic->x : 0, pic ? (float)pic->y : 0, pic ? 1.0f : 0.0f, pic && pic->snow ? 1.0f : 0.0f},
         {(float)(sprite_now.kind == SPRITE_TREE && CONIFER(sprite_now.species) ? SPRITE_CONIFER : rising ? SPRITE_SETTLER : sprite_now.kind), (float)(sprite_now.id % 4096), sprite_now.sway, sprite_now.value},
         {(turn[0] - x0) / zoom, (turn[1] - y0) / zoom, turn[2], turn[3]}, {turn[4], casts ? 1.0f : 0.0f, sprite_now.kind == SPRITE_BUILDING ? (float)(pic ? pic->ax : 0) : sprite_now.wave, sprite_now.dim},
-        {0, set, 0, site ? 2.0f : 0.0f},
+        {sprite_now.kind == SPRITE_BUILDING && pic ? (float)pic->ay : 0, set, 0, site ? 2.0f : 0.0f},
     };
     if (ball)
         memcpy(e[6], tint, sizeof tint);

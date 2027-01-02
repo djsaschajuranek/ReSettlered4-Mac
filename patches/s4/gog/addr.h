@@ -422,6 +422,23 @@
 /* the numbers (words) of what is selected */
 #define SELECTION_BEGIN 0x794c0cu
 #define SELECTION_END 0x794c10u
+#define SELECTION 0x794c08u              /* the vector of ids itself; its insert (thiscall: where, how many, what, ret 12) */
+#define SELECTION_MOST 100u
+#define FN_SELECTION_INSERT 0x41e3f0u
+/* What the left button does on the map: a state (0 none, 4 placing a building) and that building. FN_UNSELECT and
+ * FN_SELECTED, which tells the GUI, are thiscall without arguments. */
+#define MAP_MODE 0x794b98u
+#define MAP_MODE_STATE 0x50u
+#define MAP_MODE_BUILDING 0x10u
+#define MAP_MODE_PLACING 4u
+#define FN_UNSELECT 0x4b0240u
+#define FN_SELECTED 004b0320
+/* events of the game's own: 0x18 bytes, posted stdcall (engine, event) */
+#define EVENT_ENGINE 0xa32a10u
+#define IMP_EVENT_VTABLE 0x5c10a8u
+#define IMP_EVENT_SEND 0x5c10a4u
+#define EVENT_NOTHING_SELECTED 0x25bu    /* 0, 0: the page from before comes back */
+#define EVENT_PLACE_BUILDING 0x1b5u      /* 0, which */
 
 /* panel_scroll (panel.c). The column's dialogs by type, which is also their GUI surface's
  * number: 2 the menu boxes (some 399 wide), 3 the boxes beside them, 4 the statistics, 5 the
@@ -586,6 +603,7 @@
 #define FN_AI_ADD_ANY 0050b020
 #define FN_AI_REMOVE 0x50b050u           /* the same way */
 #define FN_AI_TAKE_IN 00514870
+#define FN_AI_LOSES 0x515490u           /* cdecl (a unit's id): out of its group, as if it had died */
 #define FN_AI_TURN 0050afc0              /* all of them, every tick */
 #define FN_AI_EVENT 0050b0f0             /* (what, and three more, ret 0x10) */
 /* An order on its way (thiscall, the event, ret 4): a computer player's every computer queues for itself, as all work it
@@ -597,8 +615,59 @@
 #define FN_AI_IS_COMPUTER 0050b0c0       /* thiscall (player), ret 4: whether the eight hold one for him */
 /* whether a building may stand there (thiscall: x, y, player, which, how, ret 0x14), more than 0: yes */
 #define FN_CAN_BUILD 00427610
-#define BUILDING_DARK_FIRST 49u          /* the Dark Tribe's own, mushroom farm to manakopter hall */
-#define BUILDING_DARK_LAST 52u
+#define BUILDING_DARK_FIRST 49u          /* the Dark Tribe's own: mushroom farm, temple, fortress */
+#define BUILDING_DARK_LAST 51u
+#define BUILDING_TEMPLE 50u
+#define BUILDING_FORTRESS 51u
+#define BUILDING_MANAKOPTER 80u
+/* A building site's role (ECX) as it begins and at each of its turns (the building, ret 4), and a building that gets its
+ * own role (ECX the building). Its state: 6 to 8 shut the ground, wait until nobody stands there and end it. */
+#define FN_SITE_BEGINS 0042cee0
+#define FN_SITE_TURN 0042b3c0
+#define FN_SITE_ENDS 0041f3d0
+#define FN_SITE_STOPS 0042c3f0           /* thiscall, ECX its role: the player's button stops it or has it go on */
+/* (player) ret 4: the temple his farmers carry their mana to, the first of his list, else his first fortress; an id or
+ * 0. A site at the front would keep them all waiting. The lists are linked by a half-word of the buildings. */
+#define FN_MAIN_TEMPLE 0048ee00
+#define FN_FIRST_BUILDING 0x426020u      /* ECX 0x6e4f80 (player, type), ret 8: an id or 0 */
+#define BUILDINGS 0x6e4f80u
+#define OBJ_NEXT 0x2au
+/* (base) ret 4: a turn of a Dark Tribe's computer player; it gives up with the temple it began with */
+#define FN_DARK_AI_TURN 0050d8e0
+#define DARK_AI_PLAYER 0xcu
+#define DARK_AI_TEMPLE 0x2acu            /* id, type */
+/* FN_CAN_BUILD for the Dark Tribe: ECX BUILDINGS (x, y, player, type, how), ret 20; below 1 none can stand there. The
+ * ground it wants is a bit for each cell, 32 to a row, the highest the first. */
+#define FN_DARK_CAN_BUILD 00427e30
+#define DARK_HOUSES 0x6c0880u            /* + 848 * type: two signed bytes from the door to the first cell */
+#define HOUSE_SIZE 848u
+#define HOUSE_GROUND 0x2e4u              /* begin, end: what it stands on; at 0x2d4 with what builders dig around it */
+#define LAND_TAKEN 0x5fu                 /* of LAND_FLAGS with LAND_DARK: what must not be there */
+#define LAND_BLOCKED 1u                  /* by a tree or a stone itself */
+#define GROUNDS 0x6829a0u                /* four bytes for each cell: its height, what ground it is */
+#define FN_NEW_BUILDING 0x424750u        /* ECX BUILDINGS (x, y, player, type, 1 a site), ret 20: its id or 0 */
+#define GROUND_OBJECTS 0x6829a4u         /* a half-word for each cell: the tree, stone or plant standing there */
+#define FN_TAKE_AWAY 0x4105e0u            /* ECX TREES (x, y, 0), ret 12: what stands there, many cells may share it */
+#define TREE_REACH 0x962fu               /* +8 * kind in TREES: two bytes, how many rings it marks with LAND_BESIDE */
+#define RINGS 0x66e5bcu                  /* a word every 4: the cells up to there; each with its x and y, two bytes of 4 */
+#define RING_CELLS 0x66e6ecu
+#define TREES 0x682a38u
+#define FN_NEAREST_TREE 00410740         /* ECX TREES (x, y, rings, where its x and y go), ret 20: its id or 0 */
+#define CLASS_TREE 0x20u
+#define LAND_BESIDE 0x40u                /* beside one */
+#define ROLE_BUILDING 0x6u               /* of a house's role, a word: which */
+#define SITE_STATE 0x18cu                /* a byte */
+#define SITE_DONE 0x19cu                 /* steps worked, all of them, 0x1fffe / all, steps shown */
+#define SITE_ALL 0x1a0u
+#define SITE_PART 0x1a4u
+#define SITE_SHOWN 0x1acu
+#define OBJ_WORKING 0x1000u              /* of OBJ_STATE: the player has not stopped it */
+#define FN_PAY_MANA 0x4b7800u            /* cdecl (player, how much): whether he had it */
+#define SETTLER_GARDENER 52u
+#define SETTLER_SHAMAN 54u
+/* block x, y (16 cells each): a cell of free grass? and who asks (both thiscall) */
+#define FN_FREE_GRASS 00416190
+#define FN_ANIMALS_OUT 00417980
 #define OBJECT_KIND 0xcu                 /* a word: which settler, which building */
 #define PLAYER_COLOR 0x7d19c4u
 #define PLAYER_NAME 0x7d19ccu
@@ -624,9 +693,86 @@
 #define ORDER_VTABLE_PTR 0x5c10acu
 #define ORDER_NUMBER 0x4u
 #define ORDER_FIRST 0x8u
+#define ORDER_SECOND 0xcu
+#define ORDER_LIST 0x18u                 /* the units' ids, a word each, and how many bytes */
+#define ORDER_LIST_BYTES 0x1cu
 #define ORDER_SENDER 0x1eu
 #define ORDER_SIZE 0x28u
 #define ORDER_DIPLOMACY 0x13b5u
+#define ORDER_MOVE 0x1396u               /* y << 16 | x, 0, and the units */
+#define ORDER_BUILD 0x13a1u              /* which building, y << 16 | x */
+/* a building's id << 16 | which settler, how many more; from 10000 on that many, less 10000 */
+#define ORDER_TRAIN 0x13b7u
+/* The Dark Temple's role: what is still to be made for each of its slots, a slot's settler, the mana it costs */
+#define VT_TEMPLE_ROLE 0x5c540cu
+#define TEMPLE_QUEUE 0x180u
+#define TEMPLE_COSTS 0x72c32cu           /* a pointer for each slot */
+#define TEMPLE_COST_MANA 8u
+/* mana of a player, hidden under a key */
+#define PLAYER_MANA 0x7d1b6cu
+#define PLAYER_MANA_SIZE 0x90u
+#define PLAYER_MANA_KEY 0x27356334u
+
+/* The side panel's pages by their place in the GUI set; an open dialog's number is one more */
+#define GUI_ENGINE 0xa32a0cu
+#define IMP_GUI_PICTURE 0x5c1294u        /* dialog, control, picture, 0 */
+#define TABS_HOUSES 3u
+#define TABS_SETTLERS 4u
+#define BOX_HOUSES 9u                    /* the houses of the first kind */
+#define BOX_FIND 0x1du
+#define BOX_TRAINING 0x1eu               /* specialists */
+#define BOX_LIST 0x1fu                   /* all settlers */
+#define BOX_SPECIALISTS 0x2cu            /* selected ones */
+#define BOX_SOLDIERS 0x2du
+#define MENU_TYPE 2u                     /* the type those boxes share */
+/* a picture of the GUI by number (thiscall: out, number, ret 8): its head (words width and height, a byte 0x20 at 8 when
+ * not packed, pixels from 12) and its 256 colors; a text by number (thiscall, ret 4) */
+#define FN_GUI_PICTURE 00585e30
+#define PIC_ANY_PACKED 776u
+#define PIC_MANA 503u
+#define FN_GAME_TEXT 004f5620
+/* Writes a page's numbers from its table. Houses: 16 bytes each, which, finished, sites, costs. Specialists: 24 bytes each,
+ * which, here, ordered, tool there, tools; then the free carriers and whether any can be made. */
+#define FN_HOUSES_NUMBERS 00554920
+#define FN_HOUSES_COST 00554a50         /* cdecl (row, none): what the house under the mouse costs, 0 for none */
+#define HOUSES_TABLE 0x793fb4u
+#define HOUSES_ROWS 10u
+#define FARM_BUTTON 0x17bu               /* the woodcutter's, and its building */
+#define FARM_STAND_IN 1u
+#define HOUSES_COST 0x18bu               /* the boards' picture and their number */
+#define HOUSES_COST_TEXT 0x18eu
+#define FN_TRAINING_NUMBERS 00567a40
+#define TRAINING_TABLE 0x794110u
+#define TRAINING_ROWS 6u
+#define TRAINING_FREE 0x7941a0u
+#define TRAINING_CAN 0x7941a4u
+#define TRAINING_CARRIERS 0x4edu         /* their picture */
+#define FN_LIST_NUMBERS 00568260
+#define LIST_BEDS 0x54au
+#define LIST_BEDS_TEXT 0x54cu
+/* of those selected, 12 bytes for each kind: health, what is missing, how many */
+#define FN_SPECIALISTS_NUMBERS 0052dbb0
+#define SPECIALISTS_TABLE 0x794558u
+#define FN_SOLDIERS_NUMBERS 0052d170
+#define SOLDIERS_LEADER 0x794a94u
+#define SOLDIERS_PRIEST 0x794aa0u
+#define SETTLER_HEALTH 0x72e14au         /* the most of each kind: a byte every 44, 70 kinds for each people */
+#define SETTLER_KINDS 70u
+#define OBJ_HEALTH 0x21u
+/* EventEngine's SendAMessage, stdcall (engine, event) */
+#define FN_EVENT_SEND 18401265
+#define EVENT_HOUSE_CHOSEN 0x1e6u        /* 0, which */
+#define EVENT_TRAIN 0x1e1u               /* which settler, how many more, 0 none at all */
+#define EVENT_FIND 0x1b9u                /* which settler */
+
+/* a click on a house: the building's role, then its window (building, whether it is a new one) */
+#define FN_TEMPLE_CLICKED 0042e8e0
+#define FN_MUSHROOM_FARM_CLICKED 0042e190
+#define FN_EYE_CATCHER_CLICKED 0042fb40
+#define FN_HOUSE_PICTURE 005706b0        /* people, type: the large picture */
+#define FN_HOUSE_NAME 00571a90           /* people, type: a text */
+#define BOX_HOUSE 0xfu                   /* houses without work */
+#define HOUSE_TEAR_DOWN 0x1d2u
 
 #endif
 
@@ -662,7 +808,13 @@
 #define FN_DRAW_SPRITE 18c03df0
 #define SPRITE_QUEUE_N 0x18c40e58u
 #define GFX_ENGINE_SCENE 0x38u
-#define LANDSCAPE_WHOLE 0x18c3906eu      /* the next frame draws the whole landscape, not what scrolled in */
+/* the next frame draws the landscape anew and measures its way from here: the view's cell it is measured from, and the
+ * last frame's (f_18c230f0) */
+#define LANDSCAPE_ANEW 0x18c3906bu
+#define LANDSCAPE_FROM_X 0x18ca07ecu
+#define LANDSCAPE_FROM_Y 0x18ca08c4u
+#define LANDSCAPE_LAST_X 0x18c76780u
+#define LANDSCAPE_LAST_Y 0x18c7677cu
 /* the map's elements (4 bytes: height, ground, light, darkness of the fog in the low 6 bits, 0 seen), its width, and the
  * view: cell size (16.16), first cell, pixels into it, left border, size, height factor */
 #define MAP_CELLS 0x18c3900cu
@@ -697,7 +849,11 @@
 #define INFO_SHOWN 0x2cau
 /* any picture of the scenery, set 5 of Gfx: thiscall (info, job, frame, direction from 1), ret 16; its frames (job), ret 4 */
 #define GFX_MANAGER 0xa32a1cu
-#define SCENERY_SET (-25)                /* for vehicle_picture, which counts from set 30 */
+/* files of Gfx, for game_picture: a people's follow its number */
+#define SCENERY_FILE 5
+#define BUILDING_FILES 10
+#define SETTLER_FILES 20
+#define VEHICLE_FILES 30
 #define FN_SCENERY_PICTURE 0x5864e0u
 #define FN_SCENERY_FRAMES 0x5860c0u
 #define TREE_FRAME 0x24u
@@ -717,10 +873,36 @@
 /* CFerryShip, CShip, CTransportShip, CWarShip and its four peoples */
 #define VT_SHIPS {0x5ca328u, 0x5ca4e4u, 0x5ca698u, 0x5cb250u, 0x5cb34cu, 0x5cb448u, 0x5cb544u, 0x5cb640u}
 #define OBJ_TYPE 0xcu
+#define OBJ_NUMBER 0x8u                  /* a word: its place in MAP_OBJECTS */
 #define OBJ_STATE 0x14u
+#define OBJ_CHOSEN 0x200u                /* selected; with OBJ_CHOSEN_OTHER set the next bit instead */
+#define OBJ_CHOSEN_OTHER 0x4000u
+#define OBJ_ROLE 0x58u
 #define OBJ_FINISHED 0x10000u            /* of a building: no site any more */
 #define OBJ_PLACE 0x18u                  /* y << 16 | x */
 #define OBJ_PLAYER 0x20u                 /* in the high nibble */
+/* The Manacopter: made thiscall (its number, x, y, player, ...), moved on with each step (thiscall). It carries who stands within
+ * three cells of it and was told to get in, a list of 12 bytes each, and lets all out at once (cdecl: its number). */
+#define VT_COPTER 0x5cbbe4u
+#define FN_COPTER_NEW 0046f6c0
+#define FN_COPTER_STEP 0046fec0
+#define FN_COPTER_FLY 0x46ec00u          /* thiscall (x, y) */
+#define FN_COPTER_OUT 0x508730u
+#define FN_GET_IN 0x5086a0u              /* cdecl (who, into which) */
+#define FN_UNDER_MOUSE 004aed70          /* thiscall (x, y of the cell): who stands there and may be chosen, or 0 */
+#define COPTER_STATE 0x50u               /* 1 on its way */
+#define COPTER_LIST 0x64u                /* and its end */
+#define VT_FARM_ROLE 0x5c4908u           /* the mushroom farm's */
+#define FN_WORKER_LOST 0041cf10          /* thiscall (the building, who), ECX its role: empty, for roles that do not mind */
+#define FN_FARM_WAITS 0x42a630u          /* thiscall (the building): it has no worker and waits for one */
+#define FARM_WORKER 0x8u                 /* a word */
+#define FN_ROLE_STEP 00459020            /* thiscall (the settler, the step), ECX his role: takes the next step of his job */
+#define ROLE_GETS_IN 0x18                /* states, at 4 of the role */
+#define ROLE_STOPS 0x11
+#define ROLE_VEHICLE 0x20u               /* a word: which */
+#define OBJ_NUMBER 0x8u                  /* a word: its place in MAP_OBJECTS */
+#define OBJ_ABOARD 0x8000u               /* of OBJ_STATE: in a vehicle */
+#define OBJ_CHOSEN_BY_CLICK 0x2000u      /* of OBJ_STATE: the mouse may choose it */
 /* in the frame of the object pass (EBP) while it asks for an object: its column and row */
 #define PASS_COLUMN 0x2cu
 #define PASS_ROW 0x18u

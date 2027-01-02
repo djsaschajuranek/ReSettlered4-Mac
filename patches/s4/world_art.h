@@ -1,9 +1,16 @@
 /* world.c: noise, and the little pictures of our own, drawn here as letters */
 #define ATLAS 1024
-#define ATLAS_HIGH 2200
+#define ATLAS_HIGH 2600
 typedef struct { int x, y, w, h; } Art;
 #define PET_ART 5                       /* a cat's or dog's pictures: four of its walk, one sitting */
 #define GHOSTS 6                        /* a ghost's hem in the wind, without a jump */
+#define BOATS 8                         /* each of these dry and under snow */
+#define DRIFTS 5
+#define CARGOS 5
+#define STONES 3
+#define PEBBLES 4
+#define LOGS 2
+#define WEEDS 3
 #define FLAMES 24                       /* a fire's, one after the other without a jump */
 enum {
     ART_TORCH, ART_LAMP = ART_TORCH + 3, ART_HEN, ART_CAT = ART_HEN + 4, ART_DOG = ART_CAT + 2 * PET_ART, ART_BIRD = ART_DOG + PET_ART,
@@ -13,10 +20,10 @@ enum {
     ART_DUST = ART_RING + 3, ART_POWDER = ART_DUST + 4, ART_SPARK = ART_POWDER + 4, ART_SPOT = ART_SPARK + 3,
     ART_GUST = ART_SPOT + 1, ART_TOY = ART_GUST + 20, ART_RUSH = ART_TOY + 2, ART_IRIS = ART_RUSH + 18,
     ART_SEDGE = ART_IRIS + 18, ART_DUNE = ART_SEDGE + 18, ART_FERN = ART_DUNE + 18, ART_BUSH = ART_FERN + 9, ART_LILY = ART_BUSH + 18, ART_SHELL = ART_LILY + 3, ART_PEBBLE = ART_SHELL + 3,
-    ART_DRIFT = ART_PEBBLE + 2, ART_SWAN = ART_DRIFT + 2, ART_DUCK = ART_SWAN + 2, ART_CYGNET = ART_DUCK + 4,
-    ART_STONES = ART_CYGNET + 2, ART_LOG = ART_STONES + 9, ART_GHOST = ART_LOG + 3, ART_CRAB = ART_GHOST + GHOSTS, ART_PIPER = ART_CRAB + 3, ART_WEED = ART_PIPER + 3,
-    ART_TURTLE = ART_WEED + 3, ART_BOAT = ART_TURTLE + 2, ART_WRECK = ART_BOAT + 2, ART_CARGO = ART_WRECK + 4,
-    ART_WHALE = ART_CARGO + 5, ART_SPOUT = ART_WHALE + 5, ART_DOLPHIN = ART_SPOUT + 5, ART_FOX = ART_DOLPHIN + 5, ART_CUB = ART_FOX + 5, ART_OASIS = ART_CUB + 6,
+    ART_DRIFT = ART_PEBBLE + 2 * PEBBLES, ART_SWAN = ART_DRIFT + 2 * DRIFTS, ART_DUCK = ART_SWAN + 2, ART_CYGNET = ART_DUCK + 4,
+    ART_STONES = ART_CYGNET + 2, ART_LOG = ART_STONES + 2 * STONES, ART_GHOST = ART_LOG + 2 * LOGS, ART_CRAB = ART_GHOST + GHOSTS, ART_PIPER = ART_CRAB + 3, ART_WEED = ART_PIPER + 3,
+    ART_TURTLE = ART_WEED + 2 * WEEDS, ART_BOAT = ART_TURTLE + 2, ART_WRECK = ART_BOAT + 2 * BOATS, ART_CARGO = ART_WRECK + 4, ART_FIND = ART_CARGO + 2 * CARGOS,
+    ART_WHALE = ART_FIND + 2, ART_SPOUT = ART_WHALE + 5, ART_DOLPHIN = ART_SPOUT + 5, ART_FOX = ART_DOLPHIN + 5, ART_CUB = ART_FOX + 5, ART_OASIS = ART_CUB + 6,
     ART_SAND = ART_OASIS + 1, ART_CROW = ART_SAND + 3, ART_SNOWMAN = ART_CROW + 2, ART_LANTERNS = ART_SNOWMAN + 2, ART_WISP = ART_LANTERNS + 2, ART_COUNT = ART_WISP + 4
 };
 static Art arts[ART_COUNT];
@@ -361,38 +368,6 @@ static void draw_clump(int id, int w, int h, int kind, int many, int age, int le
     draw_foot(px, w, h, (float)w * 0.33f, age == 2);
 }
 
-/* round stones, from the back to the front: x and y of the middle, half their width and height */
-static void draw_stones(int id, int w, int h, const float (*s)[4], int age, uint32_t seed)
-{
-    uint32_t *px = new_art(id, w, h);
-    for (int k = 0; s[k][2] > 0; k++) {
-        float grey = 0.74f + 0.20f * hash1(seed, (uint32_t)k), warm = hash1(seed + 1, (uint32_t)k);
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++) {
-                float wob = 0.10f * sinf((float)(x + k * 5) * 0.9f) + 0.08f * sinf((float)y * 1.3f + (float)k), dx = ((float)x + 0.5f - s[k][0]) / s[k][2], dy = ((float)y + 0.5f - s[k][1]) / s[k][3];
-                float q = dx * dx + dy * dy + wob * 0.6f, shade = dx * dx * 0.8f + (dy - 0.95f) * (dy - 0.95f) * 6;
-                if (q >= 1) {
-                    if (shade < 1 && dy > 0.6f && px[y * ATLAS + x] >> 24 < 200)
-                        px[y * ATLAS + x] = age == 2 ? rgba(0.62f, 0.72f, 0.84f, 120) : rgba(0.04f, 0.07f, 0.05f, 90);
-                    continue;
-                }
-                float nz = sqrtf(SDL_max(0, 1 - q)), l = -0.42f * dx - 0.62f * dy + 0.52f * nz + 0.22f * (tone_at(x / 2, y / 2, seed + (uint32_t)k) - 0.5f);
-                l = 0.26f + 0.17f * floorf(SDL_clamp(l + 0.35f, 0, 1.3f) * 4);
-                if (q > 0.80f && dx + dy > 0.2f)
-                    l *= 0.55f;
-                float r = l * grey * (0.94f + 0.14f * warm), g = l * grey * 0.95f, b = l * grey * (0.92f - 0.14f * warm);
-                float top = -dy + 0.45f * (tone_at(x / 2, y / 2, seed + 40) - 0.5f) - 0.25f * dx;
-                if (age == 2 && top > 0.12f)
-                    r = 0.72f + 0.26f * SDL_min(top + 0.3f, 1), g = 0.80f + 0.19f * SDL_min(top + 0.3f, 1), b = 0.92f + 0.08f * SDL_min(top + 0.3f, 1);
-                else if (age < 2 && top > 0.42f && (k + (int)seed) % 3) {
-                    float m = 0.55f + 0.55f * l + 0.25f * (tone_at(x, y, seed + 41) - 0.5f);
-                    r = (age ? 0.56f : 0.38f) * m, g = (age ? 0.52f : 0.60f) * m, b = (age ? 0.20f : 0.17f) * m;
-                }
-                px[y * ATLAS + x] = rgba(r, g, b, 255);
-            }
-    }
-}
-
 /* A low bush of the waterside: a dark heart, and leaves over it from the back to the front, each with a light and a
  * dark side; its twigs hang over. In winter bare, with berries under snow. */
 static void draw_bush(int id, int w, int h, int which, int age, int lean, uint32_t seed)
@@ -463,53 +438,9 @@ static void draw_bush(int id, int w, int h, int which, int age, int lean, uint32
 }
 #undef DOT
 
-/* a fallen trunk with moss, mushrooms and the end where it broke */
-static void draw_log(int id, int age)
-{
-    enum { W = 56, H = 24 };
-    uint32_t *px = new_art(id, W, H);
-    for (int x = 2; x < W - 2; x++) {
-        float u = (float)x / W, mid = 15 - 5 * u, r = 6.0f - 1.6f * u + 0.5f * sinf((float)x * 0.5f);
-        for (int y = 0; y < H; y++) {
-            float v = ((float)y + 0.5f - mid) / r, e = ((float)x - 7) / 4;
-            if (v > 1 && v < 1.55f && x > 5 && age < 2)
-                px[y * ATLAS + x] = rgba(0.05f, 0.08f, 0.04f, 88);
-            if (fabsf(v) > 1 || (x < 7 && e * e + v * v > 1))
-                continue;
-            float groove = tone_at(x / 5, (int)(v * 4 + 9), 71), l = 0.95f - 0.55f * (v + 0.3f) * (v > -0.3f ? 1 : -0.6f) + 0.40f * (groove - 0.5f);
-            l = 0.30f + 0.15f * floorf(SDL_clamp(l, 0, 1.2f) * 5);
-            float c[3] = {0.56f * l, 0.40f * l, 0.27f * l};
-            if (e * e + v * v < 1 && x < 11) {
-                float ring = sqrtf(e * e + v * v);
-                float k = (int)(ring * 5) % 2 ? 0.80f : 1;
-                c[0] = 0.80f * k, c[1] = 0.62f * k, c[2] = 0.40f * k;
-            } else if (age == 2 && v < -0.15f + 0.4f * (tone_at(x / 3, 0, 72) - 0.5f))
-                c[0] = 0.88f - 0.08f * v, c[1] = 0.93f - 0.04f * v, c[2] = 0.99f;
-            else if (age < 2 && v < -0.05f + 0.9f * (tone_at(x / 4, 1, 73) - 0.5f))
-                c[0] = (age ? 0.50f : 0.34f) * (l + 0.35f), c[1] = (age ? 0.46f : 0.55f) * (l + 0.35f), c[2] = 0.15f * (l + 0.35f);
-            px[y * ATLAS + x] = rgba(c[0], c[1], c[2], 255);
-        }
-    }
-    /* the stump of a bough, and in autumn mushrooms */
-    for (int i = 0; i < 7; i++)
-        box(px, W, H, 34 + i / 2, 7 - i, 2, 1, age == 2 && i > 4 ? rgba(0.94f, 0.97f, 1, 255) : rgba(0.42f, 0.30f, 0.20f, 255));
-    for (int i = 0; i < 3 && age == 1; i++) {
-        int x = 20 + i * 5, y = 8 - i;
-        box(px, W, H, x + 1, y, 2, 3, rgba(0.93f, 0.87f, 0.74f, 255)), box(px, W, H, x - 1, y - 1, 6, 2, rgba(0.72f, 0.20f, 0.12f, 255)), box(px, W, H, x, y - 2, 4, 1, rgba(0.90f, 0.36f, 0.22f, 255)), box(px, W, H, x + 1, y - 1, 1, 1, rgba(1, 0.95f, 0.88f, 255));
-    }
-}
-
 static void draw_banks(void)
 {
-    static const float stones[3][8][4] = {
-        {{12, 11, 8, 6.5f}, {27, 13, 9, 7}, {18, 19, 6, 4.2f}, {36, 20, 4.5f, 3}, {8, 21, 3.6f, 2.4f}, {0}},
-        {{21, 13, 12, 9.5f}, {35, 20, 5, 3.6f}, {9, 21, 5.5f, 3.8f}, {0}},
-        {{8, 17, 5, 3.4f}, {19, 15, 6, 4.2f}, {30, 18, 5.4f, 3.6f}, {14, 22, 3.6f, 2.2f}, {25, 23, 3, 1.9f}, {37, 22, 3.4f, 2.2f}, {0}},
-    };
     for (int age = 0; age < 3; age++) {
-        for (int k = 0; k < 3; k++)
-            draw_stones(ART_STONES + age * 3 + k, 42, 27, stones[k], age, 800 + (uint32_t)k * 7);
-        draw_log(ART_LOG + age, age);
         for (int s = 0; s < 3; s++) {
             for (int k = 0; k < 2; k++) {
                 draw_clump(ART_RUSH + (age * 2 + k) * 3 + s, 36 + 8 * k, 46 - 8 * k, REEDS, 20 + 6 * k, age, s - 1, 820 + (uint32_t)k * 9);
@@ -551,18 +482,11 @@ static void draw_shores(void)
         {"..www", ".wwws", "wpwws", "wwws.", ".ss..", 0},
     };
     static const Ink shell_inks[] = {{'w', 238, 226, 208, 255}, {'p', 214, 166, 146, 255}, {'s', 150, 116, 96, 255}, {'o', 206, 112, 70, 255}, {'d', 150, 72, 44, 255}, {0}};
-    static const char *const pebble[] = {"...lll......", ".lllmmm.....", "llmmmmmd....", "lmmmmmdd.ll.", "mmmmmddllmm.", ".mmmdddlmmmd", "..dddd.mmddd", "........ddd.", 0};
-    static const char *const drift[] = {"................ll......", "......l........lm.......", "ll....lm......lm....lll.", "mllllllmlllllllllllllmmd", "dmmmmmmmmmmdmmmmmmmmmddd",
-                                        ".ddddmmddddddddmddddd...", ".....dd........dd.......", 0};
-    /* the same under snow: only what looks up is white */
-    static const Ink dry[] = {{'l', 176, 164, 146, 255}, {'m', 132, 120, 104, 255}, {'d', 84, 74, 64, 255}, {0}}, white[] = {{'l', 232, 240, 250, 255}, {'m', 146, 144, 144, 255}, {'d', 88, 86, 90, 255}, {0}};
     for (int k = 0; k < 2; k++) {
         draw_art(ART_SWAN + k, swan[k], swan_inks, true);
         draw_art(ART_DUCK + k, duck[k], drake, true);
         draw_art(ART_DUCK + 2 + k, duck[k], hen_duck, true);
         draw_art(ART_CYGNET + k, duck[k], grey_down, true);
-        draw_art(ART_PEBBLE + k, pebble, k ? white : dry, false);
-        draw_art(ART_DRIFT + k, drift, k ? white : dry, false);
     }
     for (int i = 0; i < 3; i++) {
         draw_lily(ART_LILY + i, i);
@@ -686,10 +610,11 @@ static uint32_t *finer(void)
 
 static GpuTex *make_atlas(void)
 {
-    static const char *const lamp[] = {"..kkkk..", ".kkkkkk.", ".kyyyyk.", ".kywwyk.", ".kywwyk.", ".kyyyyk.", ".kkkkkk.", "...bB...", "...bB...", "...bB...",
-        "...bB...", "...bB...", "...bB...", "...bB...", "...bB...", "...bB...", "...bB...", "...bB...", "...bB...", "...bB...", "...bB...", "...bB...",
-        "...bB...", "...bB...", "...bB...", "..bbBB..", 0};
-    static const Ink lamp_inks[] = {{'k', 46, 38, 34, 255}, {'y', 255, 196, 84, 254}, {'w', 255, 240, 190, 254}, {'b', 112, 74, 38, 255}, {'B', 66, 40, 18, 255}, {0}};
+    static const char *const lamp[] = {"....k......", "...klk.....", "..kdldk....", ".kddddlk...", "..kywyk....", "..kwwyk....", "..kywyk....", "..kyyok....", "..kdddk....", "...kdk.....",
+        "...bBd.....", "...lbd.....", "...bBd.....", "...bBd.....", "...lBd.....", "...bbd.....", "...bBd.....", "...bBd.....", "...lBd.....", "...bbd.....",
+        "...bBd.....", "...bBd.....", "...lBd.....", "..gbBdg....", ".ggbBdgsss.", "..ggdgsss..", 0};
+    static const Ink lamp_inks[] = {{'k', 30, 24, 22, 255}, {'d', 62, 46, 36, 255}, {'l', 150, 108, 64, 255}, {'y', 255, 186, 76, 254}, {'o', 226, 132, 46, 254}, {'w', 255, 236, 176, 254},
+                                    {'b', 108, 72, 40, 255}, {'B', 74, 46, 24, 255}, {'g', 66, 74, 34, 255}, {'s', 0, 0, 0, 90}, {0}};
     static const float wings[4][3] = {{1, 0.90f, 0.35f}, {1, 1, 1}, {1, 0.55f, 0.2f}, {0.45f, 0.7f, 1}};
     static const float leaf_colours[5][3] = {{1, 0.55f, 0.1f}, {0.9f, 0.25f, 0.08f}, {1, 0.8f, 0.2f}, {1, 0.78f, 0.9f}, {1, 0.95f, 0.97f}};
     for (int i = 0; i < 3; i++)

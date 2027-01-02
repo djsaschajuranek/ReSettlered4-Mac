@@ -2003,7 +2003,10 @@ static void meet_paste(void)
     switch (meet_other_code(text ? text : "")) {
     case MEET_JOINED: meet_note("Code angenommen."); break;
     case MEET_OWN_CODE: meet_note("Das ist dein eigener Code. Kopiere die Nachricht vom anderen."); break;
-    case MEET_NO_CODE: meet_note("Kein passender Code. Kopiere die ganze Nachricht vom anderen."); break;
+    case MEET_NO_CODE:          /* S4M and a letter for the version (meet.c) */
+        meet_note(text && strstr(text, "S4M") ? "Der Code ist kaputt oder aus einer anderen Version. Ihr braucht beide dieselbe."
+                                              : "Kein passender Code. Kopiere die ganze Nachricht vom anderen.");
+        break;
     }
     SDL_free(text);
 }

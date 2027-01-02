@@ -10,10 +10,10 @@ static const uint8_t hide[6][3] = {{12, 22, 38}, {24, 40, 60}, {40, 62, 86}, {64
 static void draw_whale(int id, int which)
 {
     int w = which == 0 ? 176 : which < 3 ? 112 : 64, h = which == 0 ? 54 : which < 3 ? 30 : 46;
-    uint32_t *px = new_art(id, w, h);
-    for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++) {
-            float fx = (float)x + 0.5f, fy = (float)y + 0.5f;
+    uint32_t *px = new_art(id, w * 2, h * 2);
+    for (int y = 0; y < h * 2; y++)
+        for (int x = 0; x < w * 2; x++) {
+            float fx = ((float)x + 0.5f) / 2, fy = ((float)y + 0.5f) / 2;
             if (which == 0) {
                 /* it swims to the right: a long drop, two flippers, the flukes at the left end */
                 float u = (fx - 26) / 146, half = u > 0 && u < 1 ? 15 * powf(sinf(3.1416f * powf(u, 1.35f)), 0.62f) + 1.5f : 0, dy = fabsf(fy - 27);
@@ -27,15 +27,15 @@ static void draw_whale(int id, int which)
                 float fu = (fx - 24) / 13, fin = fu > 0 && fu < 1 ? 6.5f * (1 - fu) * sqrtf(fu) * 2.2f : 0;
                 if (up < 0 || up > tall + (which == 2 ? fin : 0))
                     continue;
-                float deep = (tall - up) / 23, l = 4.4f - 5.2f * deep - 1.6f * u + 0.5f * tone_at(x / 3, y / 2, 41);
+                float deep = (tall - up) / 23, l = 4.4f - 5.2f * deep - 1.6f * u + 0.5f * (0.5f * tone_at(x / 6, y / 3, 41) + 0.5f * tone_at(x / 2, y, 42));
                 if (up > tall)
                     l = 2.4f;
-                if (deep > 0.55f && ((y + x / 9) % 4) == 0)
+                if (deep > 0.55f && ((y + x / 18) % 7) < 2)
                     l += 0.8f;                  /* the furrows of its throat */
                 if (up < 2)
                     l = 3.2f;                   /* wet edge at the water */
                 const uint8_t *c = hide[SDL_clamp((int)l, 0, 5)];
-                dab(px, w, h, fx, fy, c, up < 1 ? 170 : 255);
+                dab(px, w * 2, h * 2, (float)x, (float)y, c, up < 1 ? 170 : 255);
             } else {
                 /* a stem that rises and two blades that spread, each hanging a little at its end */
                 float low = which == 3 ? 16 : 0, top = low + 8, dx = (fx - 32) / 30, a = fabsf(dx);
@@ -47,7 +47,7 @@ static void draw_whale(int id, int which)
                 float l = blade_ ? 4.6f - (fy - edge) / thick * 2.6f - dx * 0.9f : 2.9f - (fx - 32) / stem * 1.5f;
                 if (blade_ && fy - edge < 1.2f)
                     l = 5;
-                dab(px, w, h, fx, fy, hide[SDL_clamp((int)l, 0, 5)], 255);
+                dab(px, w * 2, h * 2, (float)x, (float)y, hide[SDL_clamp((int)(l + 0.7f * (tone_at(x / 2, y, 43) - 0.5f)), 0, 5)], 255);
             }
         }
 }
@@ -58,16 +58,17 @@ static void draw_spout(int id, int k)
     static const uint8_t mist_[3][3] = {{176, 208, 218}, {214, 234, 238}, {246, 252, 252}};
     static const float tall[5] = {24, 46, 56, 54, 48}, wide[5] = {3, 8, 14, 19, 23};
     const int w = 52, h = 62;
-    uint32_t *px = new_art(id, w, h);
-    for (int y = 0; y < h; y++)
-        for (int x = 0; x < w; x++) {
-            float up = ((float)(h - y) - 0.5f) / tall[k], dx = (float)x + 0.5f - 26;
+    uint32_t *px = new_art(id, w * 2, h * 2);
+    for (int y = 0; y < h * 2; y++)
+        for (int x = 0; x < w * 2; x++) {
+            float up = ((float)(h * 2 - y) - 0.5f) / 2 / tall[k], dx = ((float)x + 0.5f) / 2 - 26;
             if (up > 1)
                 continue;
-            float half = 1.6f + wide[k] * powf(up, 1.8f) * sqrtf(SDL_max(0, 1.02f - up)) * 2.1f, q = fabsf(dx) / half, n = 0.6f * tone_at(x / 3, y / 3, 60 + (uint32_t)k) + 0.4f * tone_at(x, y, 70 + (uint32_t)k);
-            if (q > 1 || n < 0.10f + 0.16f * (float)k * (0.5f + 0.5f * q) + (k > 2 ? 0.25f * (1 - up) : 0))
+            float half = 1.6f + wide[k] * powf(up, 1.8f) * sqrtf(SDL_max(0, 1.02f - up)) * 2.1f, q = fabsf(dx) / half, n = 0.45f * tone_at(x / 3, y / 7, 60 + (uint32_t)k) + 0.55f * tone_at(x, y / 2, 70 + (uint32_t)k);
+            /* drops, close together in the stem and apart at the rim */
+            if (q > 1 || n < 0.16f + 0.42f * q * q + 0.12f * (float)k * (0.5f + 0.5f * q) + (k > 2 ? 0.25f * (1 - up) : 0))
                 continue;
-            dab(px, w, h, (float)x, (float)y, mist_[SDL_clamp((int)(2.6f - 1.1f * q - dx * 0.03f), 0, 2)], 235 - 30 * k);
+            dab(px, w * 2, h * 2, (float)x, (float)y, mist_[SDL_clamp((int)(2.6f - 1.1f * q - dx * 0.03f + n - 0.5f), 0, 2)], 225 - 30 * k - (int)(60 * q));
         }
 }
 

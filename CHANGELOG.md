@@ -4,6 +4,23 @@ What changed for players in each release, built from the commits between
 the release tags. Everything up to v1.2.5 is from the original,
 [fthomys/ReSettlered4](https://github.com/fthomys/ReSettlered4/releases).
 
+## v1.3.1 (2027-01-02)
+
+- The Dark Tribe can be built and trained with: the game's own menus show its houses, settlers and specialists, with
+  numbers, prices in mana and arrows. Temple and mushroom farm open their window at a click.
+- The Dark Tribe can build a second temple, a fortress and a manacopter hall, paid with mana while they grow.
+- You fly the manacopter: left click to choose it, right click to send it. Soldiers get in and out.
+- The Dark Tribe can be chosen in the lobby for two players.
+- Fixed a crash from the original game when a mushroom farmer was killed inside his farm.
+- A code from another version says so.
+- Snow lies differently on every house, and windows stay free of it.
+- Boats, driftwood, barrels, crates, stones and kelp on the beach are new, modelled pictures: eight kinds of boats, each
+  also under snow, half buried in the sand. Nothing lies on top of them any more.
+- Stranded ships have ribs, planks and gaps inside, and snow on deck.
+- Fixed the original game leaving the old ground on the screen after a click far across a large map.
+- Puddles, thawing snow, ice and breakers have irregular edges.
+- Two players need this version on both Macs.
+
 ## v1.3.0 (2027-01-01)
 
 The first version of this fork, for the Mac.

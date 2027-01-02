@@ -120,11 +120,11 @@ static void whale(float age)
     /* twice it comes up to breathe, then its tail rises and it is gone */
     float up = SDL_max(ramp(age, 5, 7) * (1 - ramp(age, 10.5f, 12.5f)), ramp(age, 15, 17) * (1 - ramp(age, 20, 21.5f)));
     float tail = ramp(age, 21.5f, 23.2f) * (1 - ramp(age, 24.8f, 26.2f));
-    sized(ART_WHALE, to_x(x), to_y(y), left, 2.3f, 1, 0.80f * ramp(age, 0, 4) * (1 - ramp(age, 25, 30)) * (1 - 0.3f * up));
+    sized(ART_WHALE, to_x(x), to_y(y), left, 1.15f, 1, 0.80f * ramp(age, 0, 4) * (1 - ramp(age, 25, 30)) * (1 - 0.3f * up));
     if (up > 0.02f) {
         int art = ART_WHALE + (up > 0.55f ? 2 : 1);
         float bx = x + dir * 20, foot = y + 6;
-        sized(art, to_x(bx), to_y(foot - (float)arts[art].h * 0.5f), left, 2.0f, 1.15f, SDL_min(1, up * 3));
+        sized(art, to_x(bx), to_y(foot - (float)arts[art].h * 0.25f), left, 1, 1.15f, SDL_min(1, up * 3));
         for (int k = 0; k < 9; k++) {
             float u = t * 0.5f + hash1((uint32_t)k, 171), a = u - floorf(u);
             foam_at(bx + ((float)k - 4) * 13 - dir * 10 * a, foot + 1 + 3 * hash1((uint32_t)k, 172), 0.8f, 0.8f * sinf(a * 3.14f) * up, (int)(a * 4));
@@ -135,13 +135,13 @@ static void whale(float age)
         if (a > 0 && a < 2.6f) {
             int k = SDL_min(4, (int)(a < 0.6f ? a * 5 : 3 + (a - 0.6f)));
             heard(b, 0, x, y, 0.9f);
-            sized(ART_SPOUT + k, to_x(x + dir * 48 - 5 * a), to_y(y - 16 - 26 + 2 * a), left, 1.8f, 1, 0.95f * (1 - ramp(a, 1.3f, 2.6f)));
+            sized(ART_SPOUT + k, to_x(x + dir * 48 - 5 * a), to_y(y - 16 - 26 + 2 * a), left, 0.9f, 1, 0.95f * (1 - ramp(a, 1.3f, 2.6f)));
         }
     }
     if (tail > 0.02f) {
         int art = ART_WHALE + (tail > 0.6f ? 4 : 3);
         float tx = x - dir * 48;
-        sized(art, to_x(tx), to_y(y - 15), left, 1.9f, 1.15f, SDL_min(1, tail * 3));
+        sized(art, to_x(tx), to_y(y - 15), left, 1, 1.15f, SDL_min(1, tail * 3));
         for (int k = 0; k < 5; k++)
             foam_at(tx + ((float)k - 2) * 11, y + 5 + (float)(k % 2), 0.8f, 0.8f * tail, 1 + (int)(t * 3 + (float)k) % 3);
     }
@@ -166,9 +166,9 @@ static void dolphins(float age)
         if (in < 1.05f) {
             float u = in / 1.05f;
             sized(ART_DOLPHIN + SDL_min(4, (int)(u * 5)), to_x(x), to_y(y - 104 * u * (1 - u)), left, 0.95f, 1, fade);
-            afloat(ART_WHALE, to_x(x), to_y(y + 4), left, 0.26f, 0.35f * fade);
+            afloat(ART_WHALE, to_x(x), to_y(y + 4), left, 0.13f, 0.35f * fade);
         } else
-            afloat(ART_WHALE, to_x(x), to_y(y + 4), left, 0.34f, 0.6f * fade);
+            afloat(ART_WHALE, to_x(x), to_y(y + 4), left, 0.17f, 0.6f * fade);
         for (int e = 0; e < 2; e++) {
             float s = (in - 1.05f * (float)e) / 0.9f, sx = wonder.x + wonder.dir * ((n * 2.9f + 1.05f * (float)e) * 24 - 90 - 13 * (float)k);
             if (s > 0 && s < 1)

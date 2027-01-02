@@ -144,7 +144,7 @@ static float *slope_snow(const uint8_t *on, const float *fine, const int *below,
             /* down there it went off, in every strip to another height; short roofs lose less */
             float slid = (0.72f * cloud(gx, 500, 46, 51) + 0.28f * cloud(gx, below[i] + 900, 17, 54) - 0.34f) * 1.6f * SDL_min(len / 90, 1);
             float slab = cloud(gx, below[i] * 2 + 700, 34, 52), torn = cloud(gx, below[i] * 2 + 300, 11, 53);
-            float thick = (rough ? 0.73f : 0.645f) + 1.00f * (slab - 0.5f) + 0.38f * (torn - 0.5f) + 0.26f * (u - 0.45f);
+            float thick = (rough ? 0.77f : 0.69f) + 1.00f * (slab - 0.5f) + 0.38f * (torn - 0.5f) + 0.26f * (u - 0.45f);
             if (u < slid)
                 thick -= (rough ? 0.40f : 0.50f) * SDL_min((slid - u) * 5, 1);
             if (above[x] < 7)
@@ -237,6 +237,7 @@ static uint8_t *house_snow(Pic *p)
     Plan plan = {0};
     if (!plan_for(p, &plan, &ox, &oy))
         return NULL;
+    p->pub.ax = p->ax = ox, p->pub.ay = p->ay = oy;
     uint8_t *what = house_parts(p, &plan, ox, oy), *ledge = malloc((size_t)W * H);
     tiles_round(p, what);
     if (plan.joists || plan.inner)
@@ -289,7 +290,7 @@ static uint8_t *house_snow(Pic *p)
         }
     }
     bool rough = tone[1] > tone[0] * 0.74f && tone[2] < tone[1] * 0.62f;
-    float *thick = slope_snow(slope, fine, left, W, H, (p->ax + ox) * 2 - 9000, rough);
+    float *thick = slope_snow(slope, fine, left, W, H, ox * 2 - 9000, rough);
     for (int i = 0; i < W * H; i++)
         lying[i] = slope[i] && thick[i] > 0.5f;
     /* no single specks and no pinholes */
@@ -313,14 +314,14 @@ static uint8_t *house_snow(Pic *p)
         ledge[i] = i < W * (H - 7) && opaque(p->hd[i]) && flat[i] > 0.20f && flat[i] > all[i / W / 2 * w + i % W / 2] * 1.16f * more && flat[i] > flat[i + W * 7] * 1.25f * more;
     }
     for (int x = 0; x < W; x++) {
-        int open = 99, gx = x - (p->ax + ox) * 2 + 9000;
+        int open = 99, gx = x - ox * 2 + 9000;
         bool above = false;
         float foot = QUAY(p->species) || plan.feet < 2 ? 1e9f : -1e9f;     /* on the ground it would be specks */
         for (int j = 1; j < plan.feet && foot < 0; j++)
             if (x >= (int)(plan.foot[j - 1].x + (float)ox) * 2 && x <= (int)(plan.foot[j].x + (float)ox) * 2)
                 foot = 2 * SDL_min(plan.foot[j - 1].y, plan.foot[j].y);
         for (int y = 0; y < H; y++) {
-            int i = y * W + x, at = y / 2 * w + x / 2, gy = y - (p->ay + oy) * 2 + 9000, k = WHAT(x, y) & ~COVERED;
+            int i = y * W + x, at = y / 2 * w + x / 2, gy = y - oy * 2 + 9000, k = WHAT(x, y) & ~COVERED;
             if (!opaque(p->hd[i])) {
                 open = 0, above = false;
                 continue;

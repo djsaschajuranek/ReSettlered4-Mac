@@ -133,6 +133,14 @@ static float roof_white(float id, float2 q, float high)
     return 0.10 + 0.08 * hash(float2(id, 9.0)) + 0.62 * saturate((n - 0.22) * 1.6) + 0.10 * high;
 }
 
+/* Where the snow slid off this one house, below 0: two of a kind never look the same. Some lose little, some a third.
+ * q: from the house's own corner, so that it lies still whoever steps out. */
+static float slid_off(float id, float2 q)
+{
+    float n = 0.70 * vnoise(q / float2(38.0, 26.0) + id * 11.3) + 0.24 * vnoise(q / float2(15.0, 9.0) + id * 4.7) + 0.06 * vnoise(q / 3.0);
+    return n - 0.27 - 0.20 * hash(float2(id, 21.0));
+}
+
 /* the season on the game's own picture, until the sharp one is there */
 static float3 plain_season(float3 c, float2 q, constant Sprite &s)
 {
@@ -153,9 +161,12 @@ static float3 plain_season(float3 c, float2 q, constant Sprite &s)
     if (kind == 3.0)     /* a fir that falls has no sharp picture yet: as white as the ones beside it */
         return mix(c, float3(0.88, 0.93, 0.98) * (0.74 + 0.45 * l), 0.88 * step(0.30, n));
     if (kind == 5.0) {
+        /* windows, flags and what the sun does not reach stay free: where the walls are nobody knows yet */
+        if (c.b > c.r * 1.15 && c.b > 0.30)
+            return c;
         /* thinner from the roof down */
         float low = smoothstep(0.30, 0.72, q.y / (s.own.slot.w * 2.0) + 0.12 * vnoise(q / 7.0));
-        return mix(c, float3(0.88, 0.94, 1.0) * (0.72 + 0.45 * l), 0.88 * smoothstep(0.30, 0.42, 0.20 * vnoise(q / 9.0) + 0.42 + 0.4 * l - 0.6 * low));
+        return mix(c, float3(0.88, 0.94, 1.0) * (0.72 + 0.45 * l), 0.80 * smoothstep(0.30, 0.42, 0.55 * vnoise(q / 17.0 + s.own.what.y * 3.1) + 0.14 + 0.5 * l - 0.45 * low));
     }
     float white = 0.70 * step(0.38, n);
     return mix(c, float3(0.90, 0.95, 1.0) * (0.60 + 0.55 * l), white);
@@ -196,12 +207,25 @@ template <int HOW> static float4 texel(texture2d<float> tex, texture2d<float> hd
     float id = s.own.what.y, winter = s.w.season.z;
     bool both = s.own.sharp.w > 0.5 && winter > 0.0;
     float4 lies = both ? (tile ? white_tiles.read(p) : snow.read(p)) : 0.0;
-    float4 c = both && winter > ALL_WHITE ? lies : tile ? tiles.read(p) : hd.read(p);
+    bool house = HOW == HOUSE || s.own.what.x == 5.0;
+    float4 c = both && winter > ALL_WHITE && !house ? lies : tile ? tiles.read(p) : hd.read(p);
     if (c.a == 0.0 && lies.a == 0.0)
         return 0.0;
-    if (both && winter <= ALL_WHITE) {
-        if (HOW == HOUSE || s.own.what.x == 5.0) {
-            float2 a = q - float2(s.own.turn2.z * 2.0, 0.0);
+    if (both && house) {
+        float2 a = q - float2(s.own.turn2.z, s.own.made.x) * 2.0;
+        /* only what the snow covers may be without it; the rest of the winter picture stays */
+        bool cover = lum(lies.rgb) - lum(c.rgb) > 0.10;
+        float off = cover ? slid_off(id, a) : 1.0;
+        if (off < 0.0) {
+            /* wet, with a breath of frost, and in the shade of what still lies above */
+            float wet = smoothstep(0.1, 0.5, winter), shade = slid_off(id, a - float2(0.0, 3.0)) > 0.0 ? 0.60 : 0.88;
+            c.rgb = mix(c.rgb, mix(mix(c.rgb, float3(lum(c.rgb)), 0.22) * shade, float3(0.80, 0.87, 0.97), 0.08), wet);
+        } else if (winter > ALL_WHITE) {
+            /* a lip where it ends below */
+            c = lies;
+            c.rgb *= cover && slid_off(id, a + float2(0.0, 2.0)) < 0.0 ? float3(0.82, 0.87, 0.94) : float3(1.0);
+        } else {
+            a.y = q.y;
             float high = q.y / float(size.y), left = winter - roof_white(id, a, high);
             if (left > -0.12) {
                 float more = lum(lies.rgb) - lum(c.rgb);
@@ -213,11 +237,12 @@ template <int HOW> static float4 texel(texture2d<float> tex, texture2d<float> hd
                 } else if (more > 0.10 && winter > roof_white(id, a - float2(0.0, 2.0), high))
                     c.rgb *= float3(0.52, 0.56, 0.68);
             }
-        } else if (winter > turns_white(id, q))
-            c = lies;
-        else {
-            c.rgb = leaves(c.rgb, q, s);
         }
+    } else if (both && winter <= ALL_WHITE) {
+        if (winter > turns_white(id, q))
+            c = lies;
+        else
+            c.rgb = leaves(c.rgb, q, s);
     } else if (!both) {
         c.rgb = leaves(c.rgb, q, s);
     }
@@ -555,6 +580,23 @@ static float3 reef(Ground g, float2 p, float d, float t, thread float &in)
     return mix(c, heads, 0.35 + 0.65 * smoothstep(0.45, 0.9, g.zoom));
 }
 
+/* where the ice breaks: x how far from the nearest crack, y a number for each floe */
+static float2 floes(float2 a)
+{
+    float2 at = a / float2(40.0, 25.0), id = floor(at);
+    float one = 9.0, two = 9.0, own = 0.0;
+    for (int j = -1; j <= 1; j++)
+        for (int i = -1; i <= 1; i++) {
+            float2 k = id + float2(i, j);
+            float far = length(at - k - 0.15 - 0.7 * hash3(k + 23.5).xy);
+            if (far < one)
+                two = one, one = far, own = hash(k + 5.5);
+            else
+                two = min(two, far);
+        }
+    return float2(two - one, own);
+}
+
 /* swell that runs to the shore, breaks, and washes up the sand; d in the game's pixels, land below 0 */
 static float3 sea(Ground g, float3 land, float2 p, float d, float bright, float winter, float lake)
 {
@@ -567,15 +609,17 @@ static float3 sea(Ground g, float3 land, float2 p, float d, float bright, float 
     float beat = 2.0267, c = sin(beat * q + (a.x + a.y * 0.4) / 85.0 + 3.0 * (along - 0.5));
     if (d < 0.0) {
         float l = -d, wash = drift(g.noise, float2(a.x, 100.0 + a.y * 0.3)).g - 0.5;
-        float run = (1.5 + 5.0 * (c * 0.5 + 0.5) + 3.0 * wash) * (1.0 - 0.7 * lake), top = 8.5 + 3.0 * wash;
+        float run = (1.5 + 5.0 * (c * 0.5 + 0.5) + 3.0 * wash) * (1.0 - 0.7 * lake) * (1.0 - smoothstep(0.08, 0.35, winter)), top = 8.5 + 3.0 * wash;
         float3 x = land;
-        if (l < top + (n3 - 0.5) * 3.0)
-            x *= float3(0.60, 0.62, 0.68);
+        /* wet sand; in winter a seam that breaks off and widens again */
+        float seam = top * mix(1.0, smoothstep(0.38, 0.62, drift(g.noise, a * 0.9 + 260.0).b), winter);
+        if (l < seam + (n3 - 0.5) * 3.0)
+            x *= mix(float3(0.60, 0.62, 0.68), float3(0.78, 0.83, 0.90), winter);
         if (l < run) {
             x = x * 0.35 + SEA[7] * 0.65 * bright;
             x = mix(x, mix(FOAM[1], FOAM[0], smoothstep(0.56, 0.62, n3)) * bright, smoothstep(0.52, 0.57, n3));
         }
-        float rim = (0.80 - 0.60 * lake) * smoothstep(run + 1.4, run + 0.4, l) * smoothstep(-0.6, 0.4, l - run + 1.2 + 1.6 * smoothstep(0.46, 0.54, n3));
+        float rim = (0.80 - 0.60 * lake) * (1.0 - smoothstep(0.08, 0.35, winter)) * smoothstep(run + 1.4, run + 0.4, l) * smoothstep(-0.6, 0.4, l - run + 1.2 + 1.6 * smoothstep(0.46, 0.54, n3));
         return mix(x, FOAM[0] * bright, rim);
     }
     /* from a wider look at the distance: round crests, and none where two shores are equally far */
@@ -606,13 +650,16 @@ static float3 sea(Ground g, float3 land, float2 p, float d, float bright, float 
     if (fmod(line + 5001.0, 5.0) < 1.0 && wide > 0.63)
         x = SEA[max(i - 1, 0)];
     float torn = drift(g.noise, float2(a.x * 0.8 + q * 6.0, a.y * 2.6 - q * 4.0)).r;
-    if (crest && lake < 0.5 && drift(g.noise, a - float2(q * 5.0, 0.0)).b > 0.44 + 0.10 * smoothstep(30.0, 110.0, d) && d < 118.0 && d > 9.0) {
-        if (f > 0.80 && f <= 0.90)
-            x = SEA[max(i - 2, 0)];
+    float rolls = drift(g.noise, a - float2(q * 5.0, 0.0)).b - 0.44 - 0.10 * smoothstep(30.0, 110.0, d);
+    if (crest && lake < 0.5 && rolls > 0.0 && d < 118.0 && d > 9.0) {
+        /* a crest begins and ends thin, and is torn where it is highest */
+        float whole = smoothstep(0.0, 0.10, rolls);
+        if (f > 0.90 - 0.055 * whole && f <= 0.90)
+            x = mix(x, SEA[max(i - 2, 0)], 0.35 + 0.35 * whole);
         if ((f < 0.34 || f > 0.97) && torn > 0.54 + 0.34 * fract(f + 0.03))
             x = torn > 0.63 + 0.4 * fract(f + 0.03) ? FOAM[1] : FOAM[2] * 0.45 + x * 0.55;
-        float thick = 0.075 * (0.5 + n3);
-        x = mix(x, mix(FOAM[1], FOAM[0], smoothstep(0.38, 0.46, n3)), 0.80 * smoothstep(0.888, 0.905, f) * smoothstep(0.908 + thick, 0.892 + thick, f));
+        float thick = (0.018 + 0.105 * whole * whole) * (0.25 + 1.5 * smoothstep(0.34, 0.66, n3)) + 0.03 * whole * (torn - 0.5);
+        x = mix(x, mix(FOAM[1], FOAM[0], smoothstep(0.38, 0.46, n3)), (0.45 + 0.37 * whole) * smoothstep(0.40, 0.47, torn + 0.10 * whole) * smoothstep(0.888, 0.905, f) * smoothstep(0.908 + thick, 0.892 + thick, f));
     }
     if (d > 60.0 && drift(g.noise, a + float2(q * 6.0, -q * 2.0)).b > 0.50 && fmod(a.y + 3000.0, 3.0) < 1.5 &&
         drift(g.noise, float2(a.x * 0.8 + q * 14.0, a.y * 2.6 + q * 6.0)).g > 0.735)
@@ -623,14 +670,25 @@ static float3 sea(Ground g, float3 land, float2 p, float d, float bright, float 
     if (winter > 0.0) {
         /* ice from the shore outwards */
         float reach = winter * 46.0 + 26.0 * (drift(g.noise, a).b - 0.5) + 6.0 * (drift(g.noise, a).r - 0.5);
-        float edge = reach - d, crack = abs(drift(g.noise, a * 1.5 + 77.0).g - 0.5);
-        if (winter > 0.25 && edge > 0.0) {
-            float3 ice = float3(0.60, 0.77, 0.88) * (0.82 + 0.35 * drift(g.noise, a + 200.0).g);
-            if (crack < 0.012)
-                ice = float3(0.36, 0.56, 0.70);
-            if (hash(p) > 0.985)
-                ice += 0.2;
-            x = edge < 2.0 ? FOAM[0] : ice;
+        float edge = reach - d;
+        if (winter > 0.25 && edge > -26.0) {
+            float2 floe = floes(a + 7.0 * (float2(n3, drift(g.noise, a + 50.0).r) - 0.5));
+            float old = drift(g.noise, a * 0.7 + 77.0).b;
+            float3 ice = float3(0.60, 0.77, 0.88) * (0.80 + 0.30 * drift(g.noise, a + 200.0).g + 0.10 * floe.y);
+            /* snow has blown over it from the land */
+            ice = mix(ice, float3(0.84, 0.90, 0.98), 0.75 * smoothstep(0.47, 0.60, old + 0.16 * smoothstep(22.0, 0.0, d) + 0.10 * (n3 - 0.5)));
+            /* cracks run out, and gape towards the open water */
+            float gape = 0.022 + 0.10 * smoothstep(16.0, 0.0, edge);
+            if (floe.x < gape && (edge < 14.0 || drift(g.noise, a * 0.8 + 140.0).g > 0.50))
+                ice = mix(ice, edge < 9.0 ? x : float3(0.36, 0.56, 0.70), edge < 9.0 ? 1.0 : 0.65);
+            else if (floe.x < gape + 0.035 && edge < 16.0)
+                ice = float3(0.90, 0.95, 1.0);
+            if (edge > 0.0)
+                x = ice;
+            else if (floe.y < 0.55 + edge * 0.018 && floe.x > 0.13 - edge * 0.008)     /* single floes beyond the edge */
+                x = floe.x < 0.19 - edge * 0.008 ? float3(0.88, 0.94, 1.0) : ice * 0.97;
+            else if (edge > -3.0 && winter > 0.5)
+                x *= 0.86;
         }
     }
     return x * bright;
@@ -1021,7 +1079,9 @@ fragment Out world_ground(In in [[stage_in]], constant World &w [[buffer(0)]],
         /* Small firm covers that grow together, no single flakes between them. Each has a clear edge, a lip
          * and a little shade below it: snow that fades out softly looks like smoke. */
         float from = 0.90 - pow(winter, 0.8);
-        float deep = snow_field(noise, a) - from, below = snow_field(noise, a + float2(0.6, 1.6)) - from, above = snow_field(noise, a - float2(0.6, 1.6)) - from;
+        float2 blade = float2(floor(p.x / 2.0), 3.5);
+        float tall = 7.0 * hash(blade) * hash(blade + 31.0) * grass;
+        float deep = min(snow_field(noise, a), snow_field(noise, a + float2(0.0, tall))) + 0.030 * (n.r - 0.5) - from, below = snow_field(noise, a + float2(0.6, 1.6)) - from, above = snow_field(noise, a - float2(0.6, 1.6)) - from;
         float lip = deep > 0.0 && below <= 0.0 ? 1.0 : 0.0;
         float cover = deep > 0.0 ? saturate(e.r * 1.6) : 0.0;
         if (deep <= 0.0 && above > 0.0)
@@ -1044,7 +1104,12 @@ fragment Out world_ground(In in [[stage_in]], constant World &w [[buffer(0)]],
         }
         /* trodden snow */
         cover *= 1.0 - 0.65 * smoothstep(0.35, 0.8, m.a + (n.g - 0.5) * 0.5) * w.on.z;
-        c = mix(c, snowed(l, low, cloudy(noise, a + float2(120, 40)).b) * bright * (1.0 - lip * float3(0.20, 0.13, 0.05)), cover);
+        /* its rim is thin and wet: the ground shows through in a narrow seam that is never as wide twice */
+        float seam = winter < 0.98 ? smoothstep(0.034 * (0.35 + 1.3 * n.b), 0.0, deep) * step(0.0, deep) : 0.0;
+        float3 white = snowed(l, low, cloudy(noise, a + float2(120, 40)).b) * bright * (1.0 - lip * float3(0.20, 0.13, 0.05));
+        /* thawing ground is soaked and has no summer green */
+        c = mix(c, mix(lum(c) * float3(1.05, 0.98, 0.78), c, 0.55) * 0.86, grass * smoothstep(0.0, 0.3, winter) * saturate(e.r * 1.6));
+        c = mix(c, mix(white, mix(c, white, 0.45) * float3(0.92, 0.96, 1.0), seam), cover);
     }
     if (top > 0.0) {
         float4 at = rocks.sample(soft, uv);
@@ -1059,9 +1124,10 @@ fragment Out world_ground(In in [[stage_in]], constant World &w [[buffer(0)]],
             float d = round_shore(g, p, sd, side), lake = rocks.sample(soft, uv).a;
             if (d < 0.0) {
                 /* the game's own water where the round coast leaves it: beach from further inland */
-                float wet = smoothstep(0.0, 0.25, (raw.b - raw.g) / max(l, 0.02)) * step(0.01, dot(side, side));
+                /* blue, or the cyan of its shallows; in a notch no side is further inland, but the snow lies there too */
+                float wet = max(smoothstep(0.0, 0.25, (raw.b - raw.g) / max(l, 0.02)), smoothstep(0.15, 0.50, (raw.b - raw.r) / max(l, 0.02))) * max(step(0.01, dot(side, side)), smoothstep(0.0, 0.6, winter));
                 float3 beach = scene.sample(soft, g.uv(p - normalize(side + 1e-5) * (2.0 * max(sd, 0.0) + 16.0))).rgb * fade;
-                beach = mix(beach, float3(0.80, 0.86, 0.94) * bright, 0.75 * winter);
+                beach = mix(beach, float3(0.80, 0.86, 0.94) * bright, smoothstep(0.0, 0.6, winter));
                 c = mix(c, beach, wet);
             }
             if (d > -14.0)
@@ -1069,10 +1135,10 @@ fragment Out world_ground(In in [[stage_in]], constant World &w [[buffer(0)]],
                 c = sea(g, c, p, d, bright, winter, lake);
                 /* tiny life lights up where the water is stirred: foam and crests, not the still sea */
                 if (w.dawn.y > 0.0 && lake < 0.5 && d > -8.0 && c.b > c.r) {
-                    float stirred = smoothstep(0.52, 0.80, lum(c) / max(bright, 0.1)) * smoothstep(95.0, 20.0, d);
+                    float stirred = smoothstep(0.52, 0.80, lum(c) / max(bright, 0.1)) * smoothstep(95.0, 20.0, d) * (0.12 + 0.62 * smoothstep(0.36, 0.66, drift(noise, a * 0.6 - float2(g.time * 3.0, 0.0)).g));
                     float spark = step(0.986, hash(floor(p * 0.5) + floor(g.time * 3.0))) * smoothstep(60.0, 4.0, d);
                     float veil = 0.14 * smoothstep(30.0, 0.0, d);
-                    c = mix(c, float3(0.08, 1.0, 0.86), w.dawn.y * saturate(max(stirred, spark) + veil));
+                    c = mix(c, float3(0.08, 1.0, 0.86), w.dawn.y * saturate(max(0.82 * stirred, spark) + veil));
                 }
             }
         }
@@ -1140,7 +1206,7 @@ static float puddle_at(float2 a, float wet)
         return -1.0;
     float big = 0.55 + 0.9 * hash(id + 8.5);
     float2 r = float2(17.0, 7.5) * big * (0.35 + 0.65 * wet), d = (a - (id + 0.34 + 0.32 * dice.yz) * cell) / r;
-    return smoothstep(0.0, 0.2, wet) * 1.0 - length(d) - 0.55 * (vnoise(a / float2(9.0, 6.0) + id * 3.0) - 0.5);
+    return smoothstep(0.0, 0.2, wet) * 1.0 - length(d) - 1.25 * (vnoise(a / float2(13.0, 7.0) + id * 3.0) - 0.5) - 0.50 * (vnoise(a / float2(4.5, 2.6) + id * 7.0) - 0.5);
 }
 
 /* rings where drops land: cells of 22 x 16 pixels, one drop at a time in each */
@@ -1205,6 +1271,8 @@ fragment Out world_light(In in [[stage_in]], constant World &w [[buffer(0)]],
         bool holds = max(m.g, m.a) > 0.4;
         float cold = smoothstep(0.0, 0.3, winter), deep = holds ? puddle_at(a, w.wind.w * (1.0 - 0.45 * cold)) : -1.0;
         float white = cold * smoothstep(0.42, 0.66, min(c.r, min(c.g, c.b)));
+        /* the shore has a corner in every cell: the slush thins out before it */
+        white *= smoothstep(-20.0, -62.0, sd + 46.0 * (drift(noise, a * 0.9 + 15.0).b - 0.5) + 16.0 * (drift(noise, a * 1.7).r - 0.5));
         if (white > 0.0) {
             float4 n = drift(noise, a * 0.8);
             float soaked = 0.62 * smoothstep(0.42, 0.62, n.b + 0.25 * (n.g - 0.5)), slush = smoothstep(-0.50, -0.05, deep + 0.30 * (n.g - 0.5));
@@ -1212,8 +1280,9 @@ fragment Out world_light(In in [[stage_in]], constant World &w [[buffer(0)]],
         }
         if (deep > -0.22) {
             c *= 1.0 - 0.30 * smoothstep(-0.22, 0.0, deep) * (1.0 - white);
+            /* slush at its rim, and under snow clouds it has no blue of its own */
             puddle = steps(smoothstep(0.0, 0.10, deep), 3.0, grain);
-            float3 sky = mix(float3(0.44, 0.62, 0.80), float3(0.40, 0.49, 0.58), rain) * (0.70 + 0.45 * smoothstep(0.05, 0.7, deep)) * m.b;
+            float3 sky = mix(mix(float3(0.42, 0.57, 0.71), float3(0.38, 0.46, 0.53), max(rain, 0.85 * cold)), float3(0.22, 0.24, 0.25), 0.55 * smoothstep(0.35, 0.0, deep)) * (0.72 + 0.40 * smoothstep(0.05, 0.7, deep) + 0.16 * (vnoise(a / float2(7.0, 2.2)) - 0.5)) * m.b;
             c = mix(c, sky, puddle * 0.78);
             if (w.more.y > 0.0 && puddle > 0.0) {
                 float4 x = mirrored(frame, glow, mask, noise, w, p, 7, false, shine);

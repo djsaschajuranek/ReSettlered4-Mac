@@ -366,6 +366,10 @@ switch it differently.
   tiles show, more stays on the ridge, on thatch and on turf, and only a flat
   roof has a closed cover. Where a roof ends is in the house's plan: the
   outlines P go round its tiles, D is a paved yard or a lawn before it.
+- No two houses look the same: the shader leaves out a part of the snow by the
+  house's number (`slid_off` in `world.metal`), counted from the corner that the
+  house's plan gives, so it lies still when a worker steps out and the picture
+  grows. Windows, flags and walls stay as they are.
 - The roof behind a mill's sails is known from the game's own picture of the
   mill without them (`mill_picture` in `world.c`, `sharp_mill`), so it has its
   snow whether they turn or stand; through a fisher's net it is known by its
@@ -373,6 +377,10 @@ switch it differently.
 - The sea's beach has its own things (`world_beach.h`): wrecks, boats, crabs,
   turtles and flotsam, and a reef before it (`reef` in `world.metal`). Where
   they lie comes from the map, so both players see the same.
+  Boats, flotsam, stones and kelp are rendered in Blender with the game's
+  light and its angle of view (`assets/world/finds.pic`), at half a pixel of
+  the game for each dot: draw them at size 1 and never mirrored, their shadow
+  falls to the right. A boat keeps its whole ground free (`boat_here`).
 - Ghosts in the desert (`ghosts` in `world_life.h`) stand for 9 seconds, glide
   on for 13 and stand again. They are only drawn and know nothing of the game.
 - The peoples' land and the old places (`world_places.h`): the players' starts

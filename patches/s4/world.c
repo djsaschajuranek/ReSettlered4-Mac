@@ -980,7 +980,7 @@ MOD_REPLACE(FN_DRAW_OBJECTS)
     }
     draw_later(frame_job, &(int){0}, sizeof(int));
     if (sharp_ground_changed())
-        WB(LANDSCAPE_WHOLE, 1);         /* the ground kept from the last frame still has the coarse texture */
+        WB(LANDSCAPE_ANEW, 1);          /* the ground kept from the last frame still has the coarse texture */
     int w = (int)RD(VIEW_W), h = (int)RD(VIEW_H);
     GpuTex *back = ddraw_gpu_target(RD(RD(engine + GFX_ENGINE_BACK) + GFX_WRAPPED_SURFACE)), *scene = ddraw_gpu_target(RD(RD(engine + GFX_ENGINE_SCENE) + GFX_WRAPPED_SURFACE));
     make_textures(w, h);
@@ -1045,6 +1045,7 @@ MOD_REPLACE(FN_DRAW_OBJECTS)
         high_birds();
         wonders_above();
     }
+    chosen_copter();
     gpu_world_end();
     main_view = false;
     gpu_tex_clear(lights);

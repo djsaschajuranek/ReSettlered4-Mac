@@ -41,6 +41,9 @@ bool peace_running(void);
 uint32_t season_start(void);
 void peace_load(uint32_t stream);
 void peace_send(PeaceOrder order, uint32_t to);
+void order_send(uint32_t number, uint32_t first, uint32_t second);
+/* dark_tribe.c: what a house costs the Dark Tribe in mana, 0 nothing */
+uint32_t dark_tribe_price(uint32_t kind);
 /* peace_view.c, points in GUI lines */
 void peace_news(PeaceNews what, uint32_t from, uint32_t to, uint32_t tribute);
 void peace_draw(void);

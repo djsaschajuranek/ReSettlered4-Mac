@@ -32,3 +32,10 @@ files.
 are the project's own work, modelled and rendered in Blender, under its
 license. Width and height as two bytes each, 256 colours as RGBA, a byte for
 each dot, half a pixel of the game wide.
+
+`finds.pic` comes from Blender too: boats, driftwood, barrels, crates, an
+anchor, stones, pebbles, fallen trunks and kelp, each dry and
+under snow, with the sand or snow it lies in and its shadow. The number of
+pictures as two bytes, 256 colours as RGBA, then for each picture its width,
+its height and its dots as above; `place_finds` in `world_beach.h` knows the
+order.

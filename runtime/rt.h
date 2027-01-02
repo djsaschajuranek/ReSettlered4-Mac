@@ -306,7 +306,7 @@ void weather_mix(float *out, int frames);                   /* added to what is 
  * player's copy and the carrier's colours, 565; NULL when they cannot be read, else to be freed (children.h) */
 uint8_t *settler_pictures(const char *game_dir, int people, uint32_t *n, uint8_t colours[512]);
 /* a ship or cart of a people seen from its right side, 0xaarrggbb, to be freed; NULL when it cannot be read */
-uint32_t *vehicle_picture(const char *game_dir, int people, int job, int *w, int *h);
+uint32_t *game_picture(const char *game_dir, int file, int job, int turn, int *w, int *h);
 
 /* drawer.c: the thread that draws. run is called there with a copy of args, or at once without it. */
 bool draw_here(void);           /* false: leave a job */

@@ -2,11 +2,12 @@
   <img src="assets/logo.png" alt="ReSettlered IV logo: a gold blackletter R with a Roman IV" width="160">
 </p>
 
-<h1 align="center">ReSettlered IV for Mac, with a graphics upgrade</h1>
+<h1 align="center">ReSettlered IV for Mac, with new gameplay and graphics</h1>
 
 <p align="center">
-  <b><em>The Settlers IV Gold</em> (<em>Die Siedler IV Gold</em>, the GOG version) as a native app for Macs with Apple Silicon,
-  with day and night, four seasons, weather and finer pixels.</b>
+  <b><em>The Settlers IV Gold</em> (<em>Die Siedler IV Gold</em>, the GOG version) as a native app for Macs with Apple Silicon.
+  Play the Dark Tribe yourself, meet smarter computer players, play for two over the internet.
+  With day and night, four seasons, weather and finer pixels.</b>
 </p>
 
 <p align="center">
@@ -20,9 +21,8 @@
 
 This is a fork of [ReSettlered IV](https://github.com/fthomys/ReSettlered4)
 by fthomys, which translates the game's x86 code to C and runs it without
-Wine or an emulator. All of that is their work. This version adds the
-graphics, a few features for two players and a simple way to build an app on
-a Mac. It is made and tested on Macs only. For Windows, Linux and Android use
+Wine or an emulator. All of that is their work. This version changes how the
+game plays, adds the graphics and a simple way to build an app on a Mac. It is made and tested on Macs only. For Windows, Linux and Android use
 the original.
 
 ## What it looks like
@@ -106,6 +106,25 @@ Folder...** and paste that path. A new build leaves them alone.
 
 ## What is different from the original game
 
+### Playing
+- Play the Dark Tribe yourself, alone or for two, with the game's own menus
+  ([how it plays](#playing-the-dark-tribe)). Or have it as a computer opponent,
+  also for two players together.
+- Two players over the internet without a server: both exchange a code, for
+  example by messenger. With voice chat (hold the **-** key).
+- A saved game for two can be continued with an invitation.
+- War and peace: offer peace, declare war, also with computer players.
+- Computer players attack only towers they have found. Before an attack they send
+  scouts and judge your army by what their men have seen.
+- They prefer towers close by, go home when the next one is too strong, and
+  differ in how patient they are.
+- Many leaping fish in the water: a good place for a fisher. No fish to be seen:
+  little to catch.
+- Saves by itself every ten minutes.
+- Carriers fetch goods in a more sensible order.
+
+The pages for the code exchange are in German only so far.
+
 ### Graphics
 - Finer pixels for the map, buildings, figures and menus. A small neural
   network draws them on your Mac from your own copy.
@@ -127,23 +146,21 @@ Folder...** and paste that path. A new build leaves them alone.
 Nearly every part has its switch in the main menu under **Settings**, **Graphics**.
 None of it changes the game's rules, so two players may set it differently.
 
-### Playing
-- Two players over the internet without a server: both exchange a code, for
-  example by messenger. With voice chat (hold the **-** key).
-- A saved game for two can be continued with an invitation.
-- War and peace: offer peace, declare war, also with computer players.
-- Computer players attack only towers they have found. Before an attack they send
-  scouts and judge your army by what their men have seen.
-- They prefer towers close by, go home when the next one is too strong, and
-  differ in how patient they are.
-- Many leaping fish in the water: a good place for a fisher. No fish to be seen:
-  little to catch.
-- The Dark Tribe as a computer opponent, also for two players together. Or play it
-  yourself: you lead its army, the computer runs its farms and makes the warriors.
-- Saves by itself every ten minutes.
-- Carriers fetch goods in a more sensible order.
+### Playing the Dark Tribe
+1. Select a dark gardener and right-click green land. He makes it dark.
+2. Choose the mushroom farm in the house menu and place it on dark land. It costs
+   no material, and a farmer comes with it.
+3. The farms bring mana. On the specialists page you order gardeners, shamans,
+   swordsmen, bowmen and farmers. The temple makes them from mana.
+4. Shamans enchant foreign settlers, your warriors destroy the enemy's towers.
+5. With mana to spare, build more: a second temple (60 mana), a fortress (100) or a
+   manacopter hall (100). They grow bit by bit as long as there is mana. They clear
+   trees by themselves, but need a lot of dark land.
+6. The hall builds you a manacopter. Left-click it, then right-click where it should
+   land, across water too. Soldiers get in when you right-click it with them selected,
+   and all get out where it lands.
 
-The pages for the code exchange are in German only so far.
+It has no carriers, no wood and no stone. Without a temple or fortress you have lost.
 
 ### Limits
 - Two players need this version on both Macs, at the same state.

@@ -26,8 +26,9 @@ static void random_bytes(void *p, size_t n);
  * 5 no war inside a team, 6 no conditions for peace and no carriers.c,
  * 7 ended the game when the last enemies made peace, 8 had no warning at a computer player's border,
  * 9 let an army search on after peace and dropped what old saves held in piles of more than eight,
- * B had no scouts and took the nearest tower for no better than a far one, C no Dark Tribe for a person */
-#define CODE_PREFIX "S4MD."
+ * B had no scouts and took the nearest tower for no better than a far one, C no Dark Tribe for a person,
+ * D none that he could build and train with, E only farms for it */
+#define CODE_PREFIX "S4MF."
 #define TOKEN 8
 #define MAX_CANDS 12
 #define RING 300                /* 30 seconds of pings */

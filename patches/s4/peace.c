@@ -158,12 +158,13 @@ static void apply(void)
 }
 
 void carriers_new_game(void);            /* carriers.c */
+void dark_tribe_new_game(void);          /* dark_tribe.c */
 
 MOD_REPLACE(FN_TEAMS_BUILT)
 {
     MOD_ORIGINAL(FN_TEAMS_BUILT);
     if (!dividing)
-        carriers_new_game();
+        carriers_new_game(), dark_tribe_new_game();
     if (!(EAX & 0xff) || dividing)
         return;
     memset(terms, 0, sizeof terms);
@@ -382,7 +383,7 @@ static void accept_demand(uint32_t p, uint32_t q, uint32_t now)
 }
 
 /* An order of the player at a computer, over the network when there is one */
-void peace_send(PeaceOrder order, uint32_t to)
+void order_send(uint32_t number, uint32_t first, uint32_t second)
 {
     static uint32_t event;
     uint32_t manager = RD(NETWORK_MANAGER_PTR);
@@ -393,8 +394,9 @@ void peace_send(PeaceOrder order, uint32_t to)
     for (uint32_t i = 0; i < ORDER_SIZE; i += 4)
         WD(event + i, 0);
     WD(event, RD(ORDER_VTABLE_PTR));
-    WD(event + ORDER_NUMBER, ORDER_DIPLOMACY);
-    WD(event + ORDER_FIRST, (uint32_t)order | to << 8);
+    WD(event + ORDER_NUMBER, number);
+    WD(event + ORDER_FIRST, first);
+    WD(event + ORDER_SECOND, second);
     WB(event + ORDER_SENDER, (uint8_t)RD(LOCAL_PLAYER));
     CPU saved = cpu;
     PUSH32(event);
@@ -403,10 +405,15 @@ void peace_send(PeaceOrder order, uint32_t to)
     cpu = saved;
 }
 
+void peace_send(PeaceOrder order, uint32_t to) { order_send(ORDER_DIPLOMACY, (uint32_t)order | to << 8, 0); }
+
+void dark_tribe_order(uint32_t event);  /* dark_tribe.c */
+
 MOD_REPLACE(FN_ORDER)
 {
     uint32_t event = ARG(0), what = RD(event + ORDER_FIRST), from = RB(event + ORDER_SENDER), to = what >> 8;
     bool ours = RD(event + ORDER_NUMBER) == ORDER_DIPLOMACY;
+    dark_tribe_order(event);
     MOD_ORIGINAL(FN_ORDER);
     if (!ours)
         return;

@@ -122,31 +122,33 @@ static void unpack(const uint8_t *src, size_t len, const uint8_t *colours, size_
 /* entry i of an index file, without its head of 20 bytes */
 static uint32_t entry_at(const uint8_t *file, uint32_t size, uint32_t i) { return i < 1u << 20 && 24 + 4 * i <= size ? le32(file + 20 + 4 * i) : UINT32_MAX; }
 
-uint32_t *vehicle_picture(const char *game_dir, int people, int job, int *w, int *h)
+uint32_t *game_picture(const char *game_dir, int file, int job, int turn, int *w, int *h)
 {
     static const char *const kinds[] = {"jil", "dil", "gil", "pi4", "p46"};
     char *lib_path = find_file(game_dir, "gfx.lib"), *gfx_dir = find_file(game_dir, "Gfx"), name[16];
     FILE *lib = lib_path ? fopen(lib_path, "rb") : NULL;
     uint8_t *part[5] = {0}, head[12], *src = NULL;
+    const bool people = file >= 20 && file < 30;      /* their pictures have a small head: sizes of a byte */
     uint32_t size[5] = {0}, *out = NULL;
     bool good = gfx_dir != NULL;
     for (int i = 0; i < 5 && good; i++) {
-        snprintf(name, sizeof name, "%d.%s", 30 + people, kinds[i]);
+        snprintf(name, sizeof name, "%d.%s", file, kinds[i]);
         good = (part[i] = settler_file(lib, gfx_dir, name, &size[i])) != NULL;
     }
-    snprintf(name, sizeof name, "%d.gfx", 30 + people);
+    snprintf(name, sizeof name, "%d.gfx", file);
     char *path = good ? find_file(gfx_dir, name) : NULL;
     FILE *f = path ? fopen(path, "rb") : NULL;
     if (f) {
-        /* the job's first direction, and its first picture */
-        uint32_t dir = entry_at(part[0], size[0], (uint32_t)job), pic = dir == UINT32_MAX ? dir : entry_at(part[1], size[1], (dir - 20) / 4);
+        /* one of the job's directions, and its first picture */
+        uint32_t dir = entry_at(part[0], size[0], (uint32_t)job), pic = dir == UINT32_MAX ? dir : entry_at(part[1], size[1], (dir - 20) / 4 + (uint32_t)turn);
         uint32_t at = pic == UINT32_MAX ? pic : entry_at(part[2], size[2], (pic - 20) / 4), end = pic == UINT32_MAX ? pic : entry_at(part[2], size[2], (pic - 20) / 4 + 1);
         uint32_t pal = entry_at(part[3], size[3], (uint32_t)job);
         if (at < end && end - at > 12 && end - at < 1u << 20 && size[4] >= 512 && pal <= size[4] - 512 && !fseek(f, (long)at, SEEK_SET) && fread(head, 1, 12, f) == 12) {
-            size_t len = end - at - 12, raw = (size_t)le16(head) * le16(head + 2);
-            src = malloc(len), out = raw && raw < 1u << 20 && head[8] != 0x20 ? calloc(raw, 4) : NULL;
-            if (src && out && fread(src, 1, len, f) == len)
-                unpack(src, len, part[4] + pal, raw, out), *w = le16(head), *h = le16(head + 2);
+            const uint32_t skip = people ? 8 : 12, wide = people ? head[0] : le16(head), high = people ? head[1] : le16(head + 2);
+            size_t len = end - at - skip, raw = (size_t)wide * high;
+            src = malloc(len), out = raw && raw < 1u << 20 && (people || head[8] != 0x20) ? calloc(raw, 4) : NULL;
+            if (src && out && !fseek(f, (long)(at + skip), SEEK_SET) && fread(src, 1, len, f) == len)
+                unpack(src, len, part[4] + pal, raw, out), *w = (int)wide, *h = (int)high;
             else
                 free(out), out = NULL;
         }

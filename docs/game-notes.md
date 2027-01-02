@@ -1291,7 +1291,9 @@ off, by logging every Direct3D call while drawing nothing:
   view's landscape into the scene surface through its viewport, that
   rectangle to the back buffer, the panel surfaces to the back buffer,
   `Flip` (0x18c045fd). The back buffer is never locked, so it can live
-  on the graphics card. The scene surface keeps the landscape between
+  on the graphics card. How far the view moved is reckoned in 16.16 pixels from the last whole drawing; over 32767 of
+  them (zoomed in on a large map) it wrapped and the old ground stayed (`ground_anew` in `uiscale.c`).
+  The scene surface keeps the landscape between
   frames; the small view leaves its picture in it.
 - The engine object is at `[0x18c664f4]`; its +0x38 wraps the scene
   surface and +0x3c the back buffer. A wrapper's +4 is the DirectDraw
@@ -1800,6 +1802,35 @@ reading internet game description file!"). Its format is not read yet.
 `S4_BBGCClient.dll`, the Game Channel client, imports `WS2_32.dll` by
 ordinal, 20 functions for TCP (`connect`, `listen`, `accept`, `send`,
 `recv`, `ioctlsocket` among them), and starts its own thread.
+
+## The Dark Tribe for a person
+
+`patches/s4/dark_view.c` (menus) and `dark_tribe.c` (rules).
+
+- Settlers 52 gardener, 53 mushroom farmer, 54 shaman, 55 enslaved settler, 29 swordsman, 32 bowman; houses 49
+  mushroom farm, 50 temple, 51 fortress, 80 manacopter hall. In the original, temple and fortress never get finished when
+  built by order, and the hall needs goods that nobody carries.
+- Here a site of a person's 50, 51 or 80 grows on mana. `FN_SITE_BEGINS` / `FN_SITE_TURN` see it as kind 80 for the
+  moment of the call, which starts and ends without builders; state 8 pays one mana a turn. All that is paid stands in
+  the site's fields (`SITE_ALL`, `SITE_DONE`) and so in the save.
+- The button that stops a site (order `0x138b`, `0x42c3f0`) sends away the builders of its land; dark land has none, and
+  the game crashed. Order `0x138a` tears down.
+- "The main temple" (`0x48ee00`), to which farmers carry mana, is the first finished 50, else 51.
+- The manacopter (vtable `0x5cbbe4`, object class 0x40): made by `0x46f6c0` (thiscall: number, x, y, player, ...), moved
+  by `0x46fec0`, sent by `0x46ec00` (x, y). Passengers are a list at +0x64, 12 bytes each. `0x5086a0` (cdecl: who, which
+  vehicle) sends a unit to get in, `0x508730` (cdecl: its number) lets all out; `0x470380` is that function's tail, not a
+  function. Soldiers and shamans (`0x45c1e0`, state 0x18, which `0x459020` sets from the next step of the job) get in without a look at the distance, slaves (`0x45a600`) only within 4
+  cells; gardeners cannot. The mouse finds units with 0x2000 in the flags at +0x14, which a copter never has.
+- A building's role hears of a dead worker at vtable `+0x7c`. The mushroom farm's (`0x41cf10`) is empty: killed in his
+  farm, the farmer stayed its worker, and the game crashed at `0x42e330` or while drawing him.
+- Orders: build `0x13a1` (type; y << 16 | x), train `0x13b7` (temple << 16 | type; signed amount, 100 and more without
+  end, -100 and less clears). The temple's slots: farmer 1, gardener 2, shaman 3, swordsman 4, bowman 5.
+- GUI events through `EventEngine`: `0x1b5` a house chosen (0, type), `0x1e1` the training arrows (type, amount),
+  `0x1b9` the finder (type). They carry the Romans' types; `FN_EVENT_SEND` names the Dark Tribe's instead.
+- GUI pictures (`0x585e30`): `00 n` leaves n pixels out, `01 n` darkens n, `01 00` ends, other bytes are colors. A run
+  must not pass the end of its line.
+- A click on a house calls its role's function at vtable `+0x58`. The temple's (`0x42e8e0`) and the farm's
+  (`0x42e190`) are empty; they use the eye catcher's (`0x42fb40`), which opens dialog 15.
 
 ## Threads
 

@@ -1,5 +1,7 @@
 /* ui_scale: the in-game GUI enlarged, the map at the screen's own size. GuiEngine lays out and
  * hit-tests a screen smaller by the scale; GfxEngine enlarges its rectangles as it blits them. */
+#include <SDL3/SDL.h>
+#include <stdlib.h>
 #include "addr.h"
 #include "patchlist.h"
 #include "peace.h"
@@ -56,6 +58,7 @@ MOD_REPLACE(FN_GFX_DRAW_GUI)
     MOD_ORIGINAL(FN_GFX_DRAW_GUI);
     panel_draw_end();
     peace_draw();
+    dark_tick();
     output_screen();
 }
 
@@ -94,6 +97,21 @@ MOD_REPLACE(FN_GFX_SET_VIEWPORT)
     MOD_ORIGINAL(FN_GFX_SET_VIEWPORT);
 }
 
+/* GfxEngine reckons how far the view moved in pixels of 16.16: from near by, the far side of a large map is over 32767 of
+ * them away, and the ground of the last place stayed. So a jump, or a long way, begins anew. And once more a second
+ * later: of a place jumped to while the game still loaded, the ground was drawn black and kept. */
+static void ground_anew(void)
+{
+    static uint64_t again;
+    int x = (int)RD(VIEW_X), y = (int)RD(VIEW_Y), cell = (int)(RD(CELL_W) >> 16);
+    int jump = abs(x - (int)RD(LANDSCAPE_LAST_X)) + abs(y - (int)RD(LANDSCAPE_LAST_Y)), way = abs(x - (int)RD(LANDSCAPE_FROM_X)) + abs(y - (int)RD(LANDSCAPE_FROM_Y));
+    bool far = jump * cell > 2 * (int)RD(VIEW_W);
+    if (far || way * cell > 24000 || (again && SDL_GetTicks() > again)) {
+        WB(LANDSCAPE_ANEW, 1);
+        again = far ? SDL_GetTicks() + 1000 : 0;
+    }
+}
+
 /* the minimap's picture is a blit of its own, its rectangle set once at the program's start */
 MOD_REPLACE(FN_GFX_RENDER_FRAME)
 {
@@ -108,6 +126,7 @@ MOD_REPLACE(FN_GFX_RENDER_FRAME)
      * the border only with a new set */
     if (left_border >= 0)
         WD(GFX_LEFT_BORDER, map_left(left_border));
+    ground_anew();
     panel_view_begin();
     MOD_ORIGINAL(FN_GFX_RENDER_FRAME);
     panel_view_end();
